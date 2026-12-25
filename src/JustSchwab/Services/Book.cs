@@ -3,7 +3,7 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
-internal class Book
+internal partial class Book
 {
     public record Closing(Trade Trade, decimal Quantity, decimal Cost)
     {
@@ -13,7 +13,7 @@ internal class Book
     public List<Closing> closings = [];
     public List<Trade> distributions = [];
     public Dictionary<string, Position> assets = new();
-    public List<string> issues = new();
+    public List<string> issues = [];
     public decimal cash, net, real, income;
     public static bool Expiry(string a) => a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
 
@@ -82,12 +82,11 @@ internal class Book
 
             if (t.Source != "手记" && p.kind is "未分类" or "股票")
             {
-                if (Regex.IsMatch(t.Note, @"\b(ETF|FUND|FUNDS|EXCHANGE TRADED FUND)\b", RegexOptions.IgnoreCase))
+                if (FundNoteRegex().IsMatch(t.Note))
                 {
                     p.kind = "基金";
                 }
-                else if (Regex.IsMatch(t.Note, @"\b(CORP|CLASS [A-Z]|INC|PBC|COMMON STOCK|PLC|LTD)\b",
-                             RegexOptions.IgnoreCase))
+                else if (StockNoteRegex().IsMatch(t.Note))
                 {
                     p.kind = "股票";
                 }
@@ -163,4 +162,10 @@ internal class Book
             }
         }
     }
+
+    [GeneratedRegex(@"\b(ETF|FUND|FUNDS|EXCHANGE TRADED FUND)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex FundNoteRegex();
+
+    [GeneratedRegex(@"\b(CORP|CLASS [A-Z]|INC|PBC|COMMON STOCK|PLC|LTD)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StockNoteRegex();
 }

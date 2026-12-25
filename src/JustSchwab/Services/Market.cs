@@ -4,7 +4,7 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
-internal static class Market
+internal static partial class Market
 {
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(9) };
 
@@ -22,7 +22,7 @@ internal static class Market
             if (parts.Length != 4 || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
                                   || expiry < DateOnly.FromDateTime(DateTime.Today) ||
                                   !decimal.TryParse(parts[2], out var strike)
-                                  || !Regex.IsMatch(parts[0], "^[A-Z]{1,6}$") ||
+                                  || !OptionRootRegex().IsMatch(parts[0]) ||
                                   parts[3] is not ("P" or "C"))
             {
                 return null;
@@ -37,7 +37,7 @@ internal static class Market
             return $"{parts[0]}{expiry:yyMMdd}{parts[3]}{scaled:00000000}";
         }
 
-        if (!Regex.IsMatch(code, "^[A-Z]{1,6}([.-][A-Z])?$"))
+        if (!TickerCodeRegex().IsMatch(code))
         {
             return null;
         }
@@ -71,4 +71,10 @@ internal static class Market
         response.EnsureSuccessStatusCode();
         return Parse(await response.Content.ReadAsStringAsync(), ticker);
     }
+
+    [GeneratedRegex("^[A-Z]{1,6}$")]
+    private static partial Regex OptionRootRegex();
+
+    [GeneratedRegex("^[A-Z]{1,6}([.-][A-Z])?$")]
+    private static partial Regex TickerCodeRegex();
 }

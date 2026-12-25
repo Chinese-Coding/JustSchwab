@@ -6,7 +6,7 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace JustSchwab.Models;
 
-internal record Trade(
+internal partial record Trade(
     DateOnly Day,
     string Action,
     string Symbol,
@@ -20,7 +20,7 @@ internal record Trade(
 {
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Cents / 100m;
-    public static string Code(string s) => Regex.Replace(s.Trim().ToUpperInvariant(), @"\s+", " ");
+    public static string Code(string s) => WhitespaceRegex().Replace(s.Trim().ToUpperInvariant(), " ");
 
     public static decimal Number(string s) => string.IsNullOrWhiteSpace(s)
         ? 0
@@ -79,28 +79,40 @@ internal record Trade(
         if (json)
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            rows = doc.RootElement.GetProperty("BrokerageTransactions").EnumerateArray()
-                .Select(e => e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString().Trim())).ToArray();
+            rows =
+            [
+                .. doc.RootElement
+                    .GetProperty("BrokerageTransactions")
+                    .EnumerateArray()
+                    .Select(e => e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString().Trim()))
+            ];
         }
         else
         {
             rows = Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount");
         }
 
-        return rows.Select(r =>
-        {
-            var date = r["Date"].Split(' ')[0];
-            var action = r["Action"];
-            if (string.IsNullOrWhiteSpace(r["Amount"]) && action != "Journal" && !Book.Expiry(action))
+        return
+        [
+            .. rows.Select(r =>
             {
-                throw new FormatException(date + " " + action + " 缺少净额");
-            }
+                var date = r["Date"].Split(' ')[0];
+                var action = r["Action"];
+                if (string.IsNullOrWhiteSpace(r["Amount"]) && action != "Journal" && !Book.Expiry(action))
+                {
+                    throw new FormatException(date + " " + action + " 缺少净额");
+                }
 
-            return new Trade(DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture), action,
-                Code(r["Symbol"]), Number(r["Quantity"]), Number(r.GetValueOrDefault("Price", "")),
-                Money(Number(r["Amount"])), r.GetValueOrDefault("Description", "") + " " + r["Date"],
-                json ? "JSON" : "CSV");
-        }).Reverse().OrderBy(t => t.Day).ToList();
+                return new Trade(
+                    DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture),
+                    action,
+                    Code(r["Symbol"]), Number(r["Quantity"]),
+                    Number(r.GetValueOrDefault("Price", "")),
+                    Money(Number(r["Amount"])),
+                    r.GetValueOrDefault("Description", "") + " " + r["Date"],
+                    json ? "JSON" : "CSV");
+            }).Reverse().OrderBy(t => t.Day)
+        ];
     }
 
     // 按次数匹配。文件中超出已有笔数的相同成交仍需入账。
@@ -123,4 +135,7 @@ internal record Trade(
 
         return result;
     }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
 }

@@ -267,7 +267,7 @@ internal partial class MainWindow : Window
 
     private void OpenLedger(string? code = null, string? period = null)
     {
-        var source = new Origin(_page, _search.Text, _categories.ToArray(), _scroll.Offset);
+        var source = new Origin(_page, _search.Text, [.. _categories], _scroll.Offset);
         Go(2, code, period, source);
     }
 
@@ -406,7 +406,12 @@ internal partial class MainWindow : Window
                 quote.Padding = new Thickness(9, 5);
                 quote.Background = Tint;
                 quote.Foreground = Green;
-                Add(link, D(p.qty) + (p.kind == "期权" ? " 张" : p.kind == "美国国债" ? " 面值" : ""),
+                Add(link, D(p.qty) + (p.kind switch
+                    {
+                        "期权" => " 张",
+                        "美国国债" => " 面值",
+                        _ => ""
+                    }),
                     (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
                     quote, F(value), F(value - p.basis), F(p.real), F(p.income),
                     F(value - p.basis + p.real + p.income));
@@ -532,7 +537,12 @@ internal partial class MainWindow : Window
 
                 var w = _page switch
                 {
-                    0 => i == 0 ? 200 : i == 1 ? 110 : 84,
+                    0 => i switch
+                    {
+                        0 => 200,
+                        1 => 110,
+                        _ => 84
+                    },
                     1 => i == 0 ? 230 : 135,
                     2 => i switch { 0 => 96, 1 => 198, 2 => 144, 6 => 144, 7 => 90, 8 => 112, _ => 78 },
                     _ => 157

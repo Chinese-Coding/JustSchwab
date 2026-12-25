@@ -113,8 +113,11 @@ public class MainWindowTests
         screen.Window.RequestedThemeVariant = ThemeVariant.Dark;
         screen.CheckRows(2);
         Assert.Contains(screen.All<Button>(), b => b.Content is string text && text.Contains("证券 / 合约") && text.Contains(Contract));
-        double[] Columns(int index) => ((Grid)((Border)screen.Table.Children[index]).Child!).Children
-            .Select(c => c.Bounds.X).ToArray();
+        double[] Columns(int index) =>
+        [
+            .. ((Grid)((Border)screen.Table.Children[index]).Child!).Children
+            .Select(c => c.Bounds.X)
+        ];
         Assert.Equal(Columns(0), Columns(1));
         screen.Click("← 返回清仓与到期");
         screen.CheckRows(1);
