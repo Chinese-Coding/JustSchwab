@@ -1,0 +1,200 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using JustSchwab.Data;
+using JustSchwab.Models;
+using JustSchwab.Views;
+using Xunit;
+
+[assembly: AvaloniaTestApplication(typeof(JustSchwab.Tests.TestApp))]
+
+namespace JustSchwab.Tests;
+
+public class TestApp : Application
+{
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+
+    public override void Initialize() => Styles.Add(new FluentTheme());
+}
+
+public class MainWindowTests
+{
+    private const string Contract = "ABC 01/16/2026 40.00 P";
+
+    private static List<Trade> Sample()
+    {
+        var rows = new List<Trade>();
+        void Add(int month, string action, string symbol, decimal qty, long cents, string note = "")
+        {
+            rows.Add(new Trade(new DateOnly(2026, month, 5), action, symbol, qty, 0, cents, note, "CSV"));
+        }
+
+        Add(1, "Buy", "ABC", 1, -1000, "ABC CORP");
+        Add(1, "Buy", "XYZ", 2, -2000, "XYZ ETF");
+        Add(1, "Sell to Open", Contract, 1, 200);
+        Add(2, "Expired", Contract, 1, 0);
+        Add(2, "Cash Dividend", "XYZ", 0, 100);
+        Add(2, "NRA Tax Adj", "XYZ", 0, -10);
+        Add(3, "Reinvest Dividend", "ABC", 0, 50);
+        Add(3, "Reinvest Shares", "ABC", .05m, -50);
+        for (var i = 0; i < 20; i++)
+        {
+            Add(1 + i % 12, "Wire Received", "", 0, 1000);
+        }
+
+        return rows;
+    }
+
+    private sealed class Screen : IDisposable
+    {
+        public readonly MainWindow Window;
+
+        public Screen(bool empty = false)
+        {
+            var store = new Store(":memory:");
+            if (!empty)
+            {
+                store.Save([], Sample());
+            }
+
+            Window = new MainWindow(store, updateOnStartup: false);
+            Window.Show();
+            Window.UpdateLayout();
+        }
+
+        public IEnumerable<T> All<T>() => Window.GetLogicalDescendants().OfType<T>();
+        public T Find<T>(string name) where T : Control => All<T>().Single(c => c.Name == name);
+        public StackPanel Table => Find<StackPanel>("LedgerTable");
+        public string Summary => Find<TextBlock>("ResultCount").Text!;
+
+        public void Click(string caption)
+        {
+            var button = All<Button>().Single(b => b.IsVisible && Equals(b.Content, caption));
+            Assert.True(button.IsEnabled);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window.UpdateLayout();
+        }
+
+        public void CheckRows(int count)
+        {
+            Window.UpdateLayout();
+            Assert.Equal(count + 1, Table.Children.Count);
+            Assert.True(Table.Bounds.Width > 0);
+        }
+
+        public void Dispose() => Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void EmptyAccountOffersImportAndManualEntry()
+    {
+        using var screen = new Screen(empty: true);
+        Assert.False(screen.Find<StackPanel>("Pager").IsVisible);
+        var actions = screen.Table.GetLogicalDescendants().OfType<Button>().Select(b => b.Content);
+        Assert.Contains("导入交易", actions);
+        Assert.Contains("＋ 记一笔", actions);
+    }
+
+    [AvaloniaFact]
+    public void ExpiredContractShowsOnlyItsOwnTradesAndAlignedColumns()
+    {
+        using var screen = new Screen();
+        screen.Window.RequestedThemeVariant = ThemeVariant.Light;
+        screen.CheckRows(2);
+        screen.Click("清仓与到期");
+        screen.CheckRows(1);
+        screen.Click(Contract);
+        screen.Window.RequestedThemeVariant = ThemeVariant.Dark;
+        screen.CheckRows(2);
+        Assert.Contains(screen.All<Button>(), b => b.Content is string text && text.Contains("证券 / 合约") && text.Contains(Contract));
+        double[] Columns(int index) => ((Grid)((Border)screen.Table.Children[index]).Child!).Children
+            .Select(c => c.Bounds.X).ToArray();
+        Assert.Equal(Columns(0), Columns(1));
+        screen.Click("← 返回清仓与到期");
+        screen.CheckRows(1);
+    }
+
+    [AvaloniaFact]
+    public void SummaryCardsOpenBreakdownsGroupedBySymbol()
+    {
+        using var screen = new Screen();
+        foreach (var (title, count) in new[] { ("已实现交易盈亏", 1), ("税后股息及其他", 2) })
+        {
+            var card = screen.All<Button>().Single(b => b.GetLogicalDescendants().OfType<TextBlock>()
+                .Any(t => t.Text == title + "   ›"));
+            card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var dialog = Assert.Single(screen.Window.OwnedWindows);
+            Assert.Equal(title + "明细", dialog.Title);
+            Assert.Equal(count, dialog.GetLogicalDescendants().OfType<Expander>().Count());
+            dialog.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void PagingPreservesTotalAndFiltersResetPage()
+    {
+        using var screen = new Screen();
+        screen.Click("交易流水");
+        Assert.False(screen.Find<Button>("BackButton").IsVisible);
+        screen.CheckRows(25);
+        screen.Click("末页");
+        screen.CheckRows(3);
+        Assert.Contains("172.90", screen.Summary);
+        var type = screen.Find<ComboBox>("ActivityFilter");
+        type.SelectedItem = "分红";
+        screen.CheckRows(2);
+        Assert.Contains("1.50", screen.Summary);
+        type.SelectedItem = "股息扣税";
+        screen.CheckRows(1);
+        type.SelectedItem = "再投资买入";
+        screen.CheckRows(1);
+        type.SelectedItem = "分红及扣税";
+        screen.CheckRows(3);
+        Assert.Contains("1.40", screen.Summary);
+    }
+
+    [AvaloniaFact]
+    public void MonthlyLinkRestoresScrollPosition()
+    {
+        using var screen = new Screen();
+        screen.Click("月度汇总");
+        screen.CheckRows(12);
+        var scroll = screen.Find<ScrollViewer>("TableScroll");
+        scroll.Offset = new Vector(0, 100);
+        var saved = scroll.Offset;
+        screen.Click("2026-02   ›");
+        Assert.Equal("2026-02", screen.Find<ComboBox>("MonthFilter").SelectedItem);
+        screen.Find<ComboBox>("ActivityFilter").SelectedItem = "分红";
+        screen.CheckRows(1);
+        screen.Click("← 返回月度汇总");
+        screen.CheckRows(12);
+        Assert.Equal(saved, scroll.Offset);
+    }
+
+    [AvaloniaFact]
+    public void HoldingsReturnRestoresCategoryAndSearch()
+    {
+        using var screen = new Screen();
+        screen.Click("股票  1");
+        screen.CheckRows(1);
+        screen.Click("基金  1");
+        screen.CheckRows(2);
+        screen.Click("✓ 股票  1");
+        var search = screen.All<TextBox>().Single();
+        search.Text = "XY";
+        screen.Click("XYZ");
+        screen.Find<ComboBox>("ActivityFilter").SelectedItem = "分红及扣税";
+        screen.CheckRows(2);
+        Assert.Contains("0.90", screen.Summary);
+        screen.Click("← 返回当前持仓");
+        screen.CheckRows(1);
+        Assert.Equal("XY", search.Text);
+        Assert.Contains(screen.All<Button>(), b => Equals(b.Content, "✓ 基金  1"));
+    }
+}

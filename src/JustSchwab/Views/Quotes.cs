@@ -1,0 +1,107 @@
+using Avalonia;
+using Avalonia.Controls;
+using JustSchwab.Services;
+
+namespace JustSchwab.Views;
+
+internal partial class MainWindow
+{
+    private static readonly string Offline = Path.Combine(Program.Root, "quotes.offline");
+    private readonly TextBlock _quoteStatus = Label("", 12);
+    private readonly Button _refresh;
+    private Dictionary<string, string> _quoteTimes = new();
+    private bool _closed;
+
+    private void SetupQuotes(DockPanel root, bool updateOnStartup)
+    {
+        var auto = new CheckBox { Content = "启动时更新", IsChecked = updateOnStartup };
+        ToolTip.SetTip(auto, "向 Yahoo Finance 查询持仓代码，常规交易时段报价可能延迟。国债请导入或手填。");
+        auto.Click += async (_, _) =>
+        {
+            try
+            {
+                if (auto.IsChecked == true)
+                {
+                    File.Delete(Offline);
+                }
+                else
+                {
+                    File.WriteAllText(Offline, "");
+                }
+            }
+            catch (Exception ex) { await Message("无法保存行情偏好", ex.Message); }
+        };
+        _quoteStatus.Foreground = Muted;
+        _quoteStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        _quoteStatus.Text = "Yahoo Finance · 美元报价可能延迟，国债请手填或导入";
+        var footer = new DockPanel { Margin = new Thickness(2, 10, 0, 0) };
+        Dock(footer, Line(auto, _refresh), Avalonia.Controls.Dock.Right);
+        footer.Children.Add(_quoteStatus);
+        Dock(root, footer, Avalonia.Controls.Dock.Bottom);
+        Closed += (_, _) => _closed = true;
+        Opened += async (_, _) =>
+        {
+            if (_rows.Count > 0 && auto.IsChecked == true)
+            {
+                await UpdateQuotes();
+            }
+        };
+    }
+
+    private async Task UpdateQuotes()
+    {
+        if (!_refresh.IsEnabled)
+        {
+            return;
+        }
+
+        _refresh.IsEnabled = false;
+        _quoteStatus.Text = "正在查询 Yahoo Finance…";
+        var snapshot = _rows;
+        var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
+        try
+        {
+            using var limit = new SemaphoreSlim(3);
+            var results = await Task.WhenAll(holdings.Select(async p =>
+            {
+                await limit.WaitAsync();
+                try
+                {
+                    var ticker = Market.Ticker(p);
+                    if (ticker == null)
+                    {
+                        return (Code: p.code, Price: 0m, Time: "", Error: "需手填或导入");
+                    }
+
+                    var quote = await Market.Fetch(ticker);
+                    return (Code: p.code, quote.Price, Time: quote.Time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"), Error: "");
+                }
+                catch (Exception e) { return (Code: p.code, Price: 0m, Time: "", Error: e.Message); }
+                finally { limit.Release(); }
+            }));
+            if (_closed)
+            {
+                return;
+            }
+
+            if (snapshot != _rows)
+            {
+                _quoteStatus.Text = "账本有变动，请重新刷新报价";
+                return;
+            }
+            var good = results.Where(r => r.Price > 0).ToList();
+            if (good.Count > 0)
+            {
+                _db.Save(_rows, [], prices: good.ToDictionary(r => r.Code, r => r.Price),
+                    timestamps: good.ToDictionary(r => r.Code, r => r.Time));
+                Reload();
+            }
+            var bad = results.Where(r => r.Price == 0).ToList();
+            _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
+                               + (bad.Count == 0 ? "" : "   ·   未更新（保留原值） " + string.Join("、", bad.Select(r => r.Code)));
+            ToolTip.SetTip(_quoteStatus, string.Join("\n", bad.Select(r => r.Code + "  " + r.Error)));
+        }
+        catch (Exception ex) { _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message; }
+        finally { _refresh.IsEnabled = true; }
+    }
+}

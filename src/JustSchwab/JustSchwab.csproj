@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier Condition="'$(OS)' == 'Windows_NT'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="JustSchwab.Tests" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.*"/>
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.*"/>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.*"/>
+    <PackageReference Include="SQLitePCLRaw.provider.sqlite3" Version="2.1.11"/>
+    <PackageReference Include="SourceGear.sqlite3" Version="3.*" Condition="'$(RuntimeIdentifier)' == 'win-x64'"/>
+  </ItemGroup>
+</Project>

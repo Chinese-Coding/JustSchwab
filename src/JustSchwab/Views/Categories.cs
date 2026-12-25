@@ -1,0 +1,84 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using JustSchwab.Models;
+
+namespace JustSchwab.Views;
+
+internal partial class MainWindow
+{
+    private readonly HashSet<string> _categories = [];
+
+    private void ToggleCategory(string kind)
+    {
+        if (kind == "全部")
+        {
+            _categories.Clear();
+        }
+        else if (!_categories.Add(kind))
+        {
+            _categories.Remove(kind);
+        }
+
+        FirstPage();
+    }
+
+    private void CategoryChips()
+    {
+        var assets = _book.assets.Values.Where(p => (p.qty != 0) == (_page == 0)).ToList();
+        foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
+        {
+            var count = kind == "全部" ? assets.Count : assets.Count(p => p.kind == kind);
+            var active = kind == "全部" ? _categories.Count == 0 : _categories.Contains(kind);
+            if (kind == "未分类" && !active && count == 0)
+            {
+                continue;
+            }
+
+            var chip = Click($"{(active ? "✓ " : "")}{kind}  {count}", () => ToggleCategory(kind));
+            chip.Background = active ? Tint : Surface;
+            chip.Foreground = active ? Green : Muted;
+            chip.CornerRadius = new CornerRadius(18);
+            chip.Padding = new Thickness(12, 6);
+            ToolTip.SetTip(chip, kind == "全部" ? "清除类别筛选" : "可多选，再次点击取消");
+            _filters.Children.Add(chip);
+        }
+    }
+
+    private Control AssetLink(Position p)
+    {
+        var link = Click(p.code, () => OpenLedger(code: p.code));
+        link.Foreground = Green;
+        link.Background = Brushes.Transparent;
+        link.FontWeight = FontWeight.SemiBold;
+        link.Padding = new Thickness(0, 5);
+        ToolTip.SetTip(link, "查看 " + p.code + " 的交易流水");
+        if (p.kind is "美国国债" or "期权")
+        {
+            return link;
+        }
+
+        var kind = Click(p.kind + " ▾", () => { });
+        kind.FontSize = 12;
+        kind.Foreground = Muted;
+        kind.Padding = new Thickness(5, 3);
+        ToolTip.SetTip(kind, "修改证券类别");
+        var menu = new MenuFlyout();
+        foreach (var choice in new[] { "股票", "基金", "自动识别" })
+        {
+            var item = new MenuItem { Header = choice };
+            item.Click += async (_, _) =>
+            {
+                try
+                {
+                    _db.SetCategory(p.code, choice);
+                    Reload();
+                }
+                catch (Exception ex) { await Message("无法保存分类", ex.Message); }
+            };
+            menu.Items.Add(item);
+        }
+        kind.Flyout = menu;
+        return Line(link, kind);
+    }
+}
