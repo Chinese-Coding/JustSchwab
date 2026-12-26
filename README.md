@@ -1,6 +1,6 @@
 # JustSchwab
 
-个人嘉信投资账本，使用 .NET 10、Avalonia 和 SQLite。支持从嘉信导入交易流水、记录交易、核对持仓和查看盈亏。界面截图来自 Windows 运行环境。
+个人嘉信投资账本，使用 .NET 11、Avalonia 和 SQLite。支持从嘉信导入交易流水、记录交易、核对持仓和查看盈亏。界面截图来自 Windows 运行环境。
 
 ## 界面预览
 
