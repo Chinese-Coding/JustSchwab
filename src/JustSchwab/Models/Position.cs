@@ -6,14 +6,17 @@ internal partial class Position(string code)
 {
     public readonly string code = code;
     public decimal qty, basis, real, income;
+
     public string kind = OptionCodeRegex().IsMatch(code) ? "期权"
         : TreasuryCodeRegex().IsMatch(code) ? "美国国债" : "未分类";
-    public decimal Units => qty * (kind switch
+
+    public decimal Units => qty * kind switch
     {
         "期权" => 100m,
         "美国国债" => .01m,
         _ => 1m
-    });
+    };
+
     public bool expired;
     public DateOnly last;
 

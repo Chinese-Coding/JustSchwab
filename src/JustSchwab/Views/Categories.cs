@@ -25,7 +25,7 @@ internal partial class MainWindow
 
     private void CategoryChips()
     {
-        var assets = _book.assets.Values.Where(p => (p.qty != 0) == (_page == 0)).ToList();
+        var assets = _book.assets.Values.Where(p => p.qty != 0 == (_page == 0)).ToList();
         foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
         {
             var count = kind == "全部" ? assets.Count : assets.Count(p => p.kind == kind);
@@ -47,7 +47,7 @@ internal partial class MainWindow
 
     private Control AssetLink(Position p)
     {
-        var link = Click(p.code, () => OpenLedger(code: p.code));
+        var link = Click(p.code, () => OpenLedger(p.code));
         link.Foreground = Green;
         link.Background = Brushes.Transparent;
         link.FontWeight = FontWeight.SemiBold;
@@ -58,7 +58,9 @@ internal partial class MainWindow
             return link;
         }
 
-        var kind = Click(p.kind + " ▾", () => { });
+        var kind = Click(p.kind + " ▾", () =>
+        {
+        });
         kind.FontSize = 12;
         kind.Foreground = Muted;
         kind.Padding = new Thickness(5, 3);
@@ -74,10 +76,14 @@ internal partial class MainWindow
                     _db.SetCategory(p.code, choice);
                     Reload();
                 }
-                catch (Exception ex) { await Message("无法保存分类", ex.Message); }
+                catch (Exception ex)
+                {
+                    await Message("无法保存分类", ex.Message);
+                }
             };
             menu.Items.Add(item);
         }
+
         kind.Flyout = menu;
         return Line(link, kind);
     }

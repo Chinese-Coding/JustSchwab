@@ -50,15 +50,21 @@ internal partial class MainWindow
         return win.ShowDialog<bool>(this);
     }
 
-    private Task<bool> Message(string title, string text) => Dialog(title,
-        new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "关闭", cancel: false);
+    private Task<bool> Message(string title, string text)
+    {
+        return Dialog(title,
+            new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "关闭", cancel: false);
+    }
 
-    private Task Delete(Trade t) => Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {t.Action}  {t.Symbol}   {F(t.Cash)}"),
-        "删除", () =>
-        {
-            _db.Save(_rows, [], t.Id);
-            Reload();
-        });
+    private Task Delete(Trade t)
+    {
+        return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {t.Action}  {t.Symbol}   {F(t.Cash)}"),
+            "删除", () =>
+            {
+                _db.Save(_rows, [], t.Id);
+                Reload();
+            });
+    }
 
     private Task Quote(string s)
     {
@@ -170,7 +176,8 @@ internal partial class MainWindow
 
     private async Task Import(bool quote)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = quote ? "持仓报价 CSV" : "嘉信交易 CSV / JSON" });
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            { Title = quote ? "持仓报价 CSV" : "嘉信交易 CSV / JSON" });
         if (files.Count == 0)
         {
             return;

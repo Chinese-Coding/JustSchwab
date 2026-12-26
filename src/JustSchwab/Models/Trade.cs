@@ -20,14 +20,24 @@ internal partial record Trade(
 {
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Cents / 100m;
-    public static string Code(string s) => WhitespaceRegex().Replace(s.Trim().ToUpperInvariant(), " ");
 
-    public static decimal Number(string s) => string.IsNullOrWhiteSpace(s)
-        ? 0
-        : decimal.Parse(s.Replace("$", ""), NumberStyles.Number | NumberStyles.AllowParentheses,
-            CultureInfo.InvariantCulture);
+    public static string Code(string s)
+    {
+        return WhitespaceRegex().Replace(s.Trim().ToUpperInvariant(), " ");
+    }
 
-    public static long Money(decimal n) => checked((long)decimal.Round(n * 100, 0, MidpointRounding.AwayFromZero));
+    public static decimal Number(string s)
+    {
+        return string.IsNullOrWhiteSpace(s)
+            ? 0
+            : decimal.Parse(s.Replace("$", ""), NumberStyles.Number | NumberStyles.AllowParentheses,
+                CultureInfo.InvariantCulture);
+    }
+
+    public static long Money(decimal n)
+    {
+        return (long)decimal.Round(n * 100, 0, MidpointRounding.AwayFromZero);
+    }
 
     public static IEnumerable<Dictionary<string, string>> Csv(string path, params string[] required)
     {

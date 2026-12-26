@@ -14,8 +14,11 @@ internal class Store : IDisposable
     static Store()
     {
         NativeLibrary.SetDllImportResolver(typeof(SQLitePCL.SQLite3Provider_sqlite3).Assembly,
-            (name, assembly, _) => name != "sqlite3" ? IntPtr.Zero : OperatingSystem.IsWindows()
-                ? NativeLibrary.Load("e_sqlite3", assembly, null) : NativeLibrary.Load("libsqlite3.so.0"));
+            (name, assembly, _) => name != "sqlite3"
+                ? IntPtr.Zero
+                : OperatingSystem.IsWindows()
+                    ? NativeLibrary.Load("e_sqlite3", assembly, null)
+                    : NativeLibrary.Load("libsqlite3.so.0"));
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
@@ -80,9 +83,18 @@ internal class Store : IDisposable
         var rows = new List<Trade>();
         while (r.Read())
         {
-            rows.Add(new Trade(DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"), r.GetString(2), r.GetString(3),
-                r.GetDecimal(4), r.GetDecimal(5), r.GetInt64(6), r.GetString(7), r.GetString(8), r.GetInt64(0),
-                r.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(9))));
+            rows.Add(new Trade(
+                DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetDecimal(4),
+                r.GetDecimal(5),
+                r.GetInt64(6),
+                r.GetString(7),
+                r.GetString(8),
+                r.GetInt64(0),
+                r.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(9)))
+            );
         }
 
         return rows;
@@ -112,6 +124,7 @@ internal class Store : IDisposable
         {
             times[r.GetString(0)] = r.GetString(1);
         }
+
         return times;
     }
 
@@ -137,6 +150,7 @@ internal class Store : IDisposable
                 "INSERT INTO trades(day,action,symbol,qty,price,cents,note,source,added_utc) VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8)",
                 t.Day.ToString("yyyy-MM-dd"), t.Action, t.Symbol, t.Qty, t.Price, t.Cents, t.Note, t.Source, added);
         }
+
         if (prices != null)
         {
             foreach (var (s, v) in prices)
@@ -169,5 +183,8 @@ internal class Store : IDisposable
         }
     }
 
-    public void Dispose() => _db.Dispose();
+    public void Dispose()
+    {
+        _db.Dispose();
+    }
 }

@@ -29,7 +29,10 @@ internal partial class MainWindow
                     File.WriteAllText(Offline, "");
                 }
             }
-            catch (Exception ex) { await Message("无法保存行情偏好", ex.Message); }
+            catch (Exception ex)
+            {
+                await Message("无法保存行情偏好", ex.Message);
+            }
         };
         _quoteStatus.Foreground = Muted;
         _quoteStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
@@ -74,10 +77,17 @@ internal partial class MainWindow
                     }
 
                     var quote = await Market.Fetch(ticker);
-                    return (Code: p.code, quote.Price, Time: quote.Time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"), Error: "");
+                    return (Code: p.code, quote.Price, Time: quote.Time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                        Error: "");
                 }
-                catch (Exception e) { return (Code: p.code, Price: 0m, Time: "", Error: e.Message); }
-                finally { limit.Release(); }
+                catch (Exception e)
+                {
+                    return (Code: p.code, Price: 0m, Time: "", Error: e.Message);
+                }
+                finally
+                {
+                    limit.Release();
+                }
             }));
             if (_closed)
             {
@@ -89,6 +99,7 @@ internal partial class MainWindow
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";
                 return;
             }
+
             var good = results.Where(r => r.Price > 0).ToList();
             if (good.Count > 0)
             {
@@ -96,12 +107,21 @@ internal partial class MainWindow
                     timestamps: good.ToDictionary(r => r.Code, r => r.Time));
                 Reload();
             }
+
             var bad = results.Where(r => r.Price == 0).ToList();
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
-                               + (bad.Count == 0 ? "" : "   ·   未更新（保留原值） " + string.Join("、", bad.Select(r => r.Code)));
+                                + (bad.Count == 0
+                                    ? ""
+                                    : "   ·   未更新（保留原值） " + string.Join("、", bad.Select(r => r.Code)));
             ToolTip.SetTip(_quoteStatus, string.Join("\n", bad.Select(r => r.Code + "  " + r.Error)));
         }
-        catch (Exception ex) { _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message; }
-        finally { _refresh.IsEnabled = true; }
+        catch (Exception ex)
+        {
+            _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message;
+        }
+        finally
+        {
+            _refresh.IsEnabled = true;
+        }
     }
 }

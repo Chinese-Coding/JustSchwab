@@ -33,7 +33,10 @@ internal partial class MainWindow
         _month.SelectionChanged += ChangeMonth;
     }
 
-    private void ChangeMonth(object? sender, SelectionChangedEventArgs args) => FirstPage();
+    private void ChangeMonth(object? sender, SelectionChangedEventArgs args)
+    {
+        FirstPage();
+    }
 
     private void Turn(int index)
     {

@@ -65,13 +65,16 @@ internal partial class MainWindow : Window
         return panel;
     }
 
-    private static TextBlock Label(string text, double size = 14) => new()
+    private static TextBlock Label(string text, double size = 14)
     {
-        Text = text,
-        FontSize = size,
-        Foreground = Ink,
-        VerticalAlignment = VerticalAlignment.Center
-    };
+        return new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            Foreground = Ink,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
 
     private Button Btn(string title, Func<Task> action, bool primary = false)
     {
@@ -82,7 +85,7 @@ internal partial class MainWindow : Window
             Padding = new Thickness(13, 8),
             Foreground = primary ? Brushes.White : Ink,
             Background = primary ? Accent : Surface,
-            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Cursor = new Cursor(StandardCursorType.Hand),
             BorderThickness = new Thickness(0)
         };
         b.Click += async (_, _) =>
@@ -99,11 +102,14 @@ internal partial class MainWindow : Window
         return b;
     }
 
-    private Button Click(string title, Action f, bool primary = false) => Btn(title, () =>
+    private Button Click(string title, Action f, bool primary = false)
     {
-        f();
-        return Task.CompletedTask;
-    }, primary);
+        return Btn(title, () =>
+        {
+            f();
+            return Task.CompletedTask;
+        }, primary);
+    }
 
     private static void Dock(DockPanel p, Control c, Dock side)
     {
@@ -264,8 +270,15 @@ internal partial class MainWindow : Window
         }
     }
 
-    private static string F(decimal? n) => n?.ToString("N2") ?? "—";
-    private static string D(decimal n) => n.ToString("0.#########");
+    private static string F(decimal? n)
+    {
+        return n?.ToString("N2") ?? "—";
+    }
+
+    private static string D(decimal n)
+    {
+        return n.ToString("0.#########");
+    }
 
     private void OpenLedger(string? code = null, string? period = null)
     {
@@ -389,7 +402,7 @@ internal partial class MainWindow : Window
                 Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
             }
 
-            foreach (var p in _book.assets.Values.Where(p => Match(p.code) && ((_page == 0) == (p.qty != 0)))
+            foreach (var p in _book.assets.Values.Where(p => Match(p.code) && _page == 0 == (p.qty != 0))
                          .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
             {
                 var link = AssetLink(p);
@@ -408,12 +421,12 @@ internal partial class MainWindow : Window
                 quote.Padding = new Thickness(9, 5);
                 quote.Background = Tint;
                 quote.Foreground = Green;
-                Add(link, D(p.qty) + (p.kind switch
+                Add(link, D(p.qty) + p.kind switch
                     {
                         "期权" => " 张",
                         "美国国债" => " 面值",
                         _ => ""
-                    }),
+                    },
                     (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
                     quote, F(value), F(value - p.basis), F(p.real), F(p.income),
                     F(value - p.basis + p.real + p.income));
@@ -524,8 +537,8 @@ internal partial class MainWindow : Window
                     {
                         text.Foreground = Loss;
                     }
-                    else if ((_page == 0 && i >= 7 || _page == 1 && i >= 3 || _page == 2 && i == 5 ||
-                              _page == 3 && i == 4) && decimal.TryParse(text.Text, out var number) &&
+                    else if (((_page == 0 && i >= 7) || (_page == 1 && i >= 3) || (_page == 2 && i == 5) ||
+                              (_page == 3 && i == 4)) && decimal.TryParse(text.Text, out var number) &&
                              number > 0)
                     {
                         text.Foreground = Green;
@@ -549,7 +562,7 @@ internal partial class MainWindow : Window
                     2 => i switch { 0 => 96, 1 => 198, 2 => 144, 6 => 144, 7 => 90, 8 => 112, _ => 78 },
                     _ => 157
                 };
-                if (i >= 2 && _page != 2 || _page == 2 && i >= 3 && i <= 5)
+                if ((i >= 2 && _page != 2) || (_page == 2 && i >= 3 && i <= 5))
                 {
                     c.HorizontalAlignment = HorizontalAlignment.Right;
                 }

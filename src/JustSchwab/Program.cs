@@ -24,6 +24,7 @@ internal class Program : Application
                 }
             }
         }
+
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustSchwab");
     }
 
@@ -44,6 +45,7 @@ internal class Program : Application
                 db.Save([], rows);
             }
         }
+
         if (args.Contains("--init"))
         {
             return;
@@ -51,17 +53,20 @@ internal class Program : Application
 
         AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
     }
+
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
         RequestedThemeVariant = MainWindow.StartupTheme();
     }
+
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)
         {
             life.MainWindow = new MainWindow(new Store(FileName));
         }
+
         base.OnFrameworkInitializationCompleted();
     }
 }

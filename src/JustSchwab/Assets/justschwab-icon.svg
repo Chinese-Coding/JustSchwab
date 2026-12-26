@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#08776f"/>
-      <stop offset="1" stop-color="#119b83"/>
-    </linearGradient>
-  </defs>
-  <rect x="10" y="10" width="236" height="236" rx="56" fill="url(#bg)"/>
-  <path d="M64 139a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v48a7 7 0 0 1-7 7H71a7 7 0 0 1-7-7zm43-39a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v87a7 7 0 0 1-7 7h-15a7 7 0 0 1-7-7zm43-36a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v123a7 7 0 0 1-7 7h-15a7 7 0 0 1-7-7z" fill="#fff"/>
+    <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#08776f"/>
+            <stop offset="1" stop-color="#119b83"/>
+        </linearGradient>
+    </defs>
+    <rect x="10" y="10" width="236" height="236" rx="56" fill="url(#bg)"/>
+    <path
+        d="M64 139a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v48a7 7 0 0 1-7 7H71a7 7 0 0 1-7-7zm43-39a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v87a7 7 0 0 1-7 7h-15a7 7 0 0 1-7-7zm43-36a7 7 0 0 1 7-7h15a7 7 0 0 1 7 7v123a7 7 0 0 1-7 7h-15a7 7 0 0 1-7-7z"
+        fill="#fff"/>
 </svg>

@@ -15,16 +15,23 @@ internal partial class Book
     public Dictionary<string, Position> assets = new();
     public List<string> issues = [];
     public decimal cash, net, real, income;
-    public static bool Expiry(string a) => a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
 
-    public static int Side(string a) => a switch
+    public static bool Expiry(string a)
     {
-        "Buy" or "Reinvest Shares" or "Buy to Open" => 1,
-        "Sell Short" or "Sell to Open" => -1,
-        "Sell" or "Sell to Close" or "Redemption" or "Matured" => 2,
-        "Buy to Cover" or "Buy to Close" => -2,
-        _ => 0
-    };
+        return a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
+    }
+
+    public static int Side(string a)
+    {
+        return a switch
+        {
+            "Buy" or "Reinvest Shares" or "Buy to Open" => 1,
+            "Sell Short" or "Sell to Open" => -1,
+            "Sell" or "Sell to Close" or "Redemption" or "Matured" => 2,
+            "Buy to Cover" or "Buy to Close" => -2,
+            _ => 0
+        };
+    }
 
     public Book(IEnumerable<Trade> rows)
     {
@@ -47,11 +54,11 @@ internal partial class Book
                     income += v;
                     continue;
                 case "Journal" when s != "" && q != 0 && v == 0:
-                    {
-                        var k = (t.Day, s);
-                        journals[k] = journals.GetValueOrDefault(k) + t.Qty;
-                        continue;
-                    }
+                {
+                    var k = (t.Day, s);
+                    journals[k] = journals.GetValueOrDefault(k) + t.Qty;
+                    continue;
+                }
             }
 
             var div = a is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div"
