@@ -1,0 +1,207 @@
+-- 表结构和审计触发器，作为嵌入资源编译进程序，每次打开账本时执行。
+-- 已有的表和触发器不会被覆盖：修改定义时要另写迁移（触发器可先 DROP 再 CREATE）。
+-- trades.added_utc 列由 Store.cs 补加，兼容旧账本。
+
+CREATE TABLE IF NOT EXISTS trades
+(
+    id
+    INTEGER
+    PRIMARY
+    KEY,
+    day
+    TEXT,
+    action
+    TEXT,
+    symbol
+    TEXT,
+    qty
+    TEXT,
+    price
+    TEXT,
+    cents
+    INTEGER,
+    note
+    TEXT,
+    source
+    TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
+
+CREATE TABLE IF NOT EXISTS quotes
+(
+    symbol
+    TEXT
+    PRIMARY
+    KEY,
+    price
+    TEXT,
+    updated
+    TEXT
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS categories
+(
+    symbol
+    TEXT
+    PRIMARY
+    KEY,
+    kind
+    TEXT
+    NOT
+    NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS audit
+(
+    id
+    INTEGER
+    PRIMARY
+    KEY,
+    at
+    TEXT
+    NOT
+    NULL,
+    action
+    TEXT
+    NOT
+    NULL,
+    detail
+    TEXT
+    NOT
+    NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS audit_no_update
+    BEFORE
+UPDATE ON audit
+BEGIN
+SELECT RAISE(ABORT, '审计记录不可修改');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_no_delete
+    BEFORE
+DELETE
+ON audit
+BEGIN
+SELECT RAISE(ABORT, '审计记录不可删除');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trade_added
+    AFTER INSERT ON trades
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '新增交易', '#' || NEW.id
+    || ' ' || coalesce(NEW.day, '')
+    || ' ' || coalesce(NEW.action, '')
+    || ' ' || coalesce(NEW.symbol, '')
+    || ' 数量 ' || coalesce(NEW.qty, '')
+    || ' 价格 ' || coalesce(NEW.price, '')
+    || ' 净额 ' || printf('%.2f', coalesce(NEW.cents, 0) / 100.0)
+    || ' 备注 ' || coalesce(NEW.note, '')
+    || ' 来源 ' || coalesce(NEW.source, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trade_changed
+    AFTER
+UPDATE ON trades
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改交易', '#' || OLD.id
+    || ' ' || coalesce(OLD.day, '')
+    || ' ' || coalesce(OLD.action, '')
+    || ' ' || coalesce(OLD.symbol, '')
+    || ' 数量 ' || coalesce(OLD.qty, '')
+    || ' 价格 ' || coalesce(OLD.price, '')
+    || ' 净额 ' || printf('%.2f', coalesce(OLD.cents, 0) / 100.0)
+    || ' 备注 ' || coalesce(OLD.note, '')
+    || ' 来源 ' || coalesce(OLD.source, '')
+    || ' → ' || '#' || NEW.id
+    || ' ' || coalesce(NEW.day, '')
+    || ' ' || coalesce(NEW.action, '')
+    || ' ' || coalesce(NEW.symbol, '')
+    || ' 数量 ' || coalesce(NEW.qty, '')
+    || ' 价格 ' || coalesce(NEW.price, '')
+    || ' 净额 ' || printf('%.2f', coalesce(NEW.cents, 0) / 100.0)
+    || ' 备注 ' || coalesce(NEW.note, '')
+    || ' 来源 ' || coalesce(NEW.source, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trade_deleted
+    AFTER
+DELETE
+ON trades
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除交易', '#' || OLD.id
+    || ' ' || coalesce(OLD.day, '')
+    || ' ' || coalesce(OLD.action, '')
+    || ' ' || coalesce(OLD.symbol, '')
+    || ' 数量 ' || coalesce(OLD.qty, '')
+    || ' 价格 ' || coalesce(OLD.price, '')
+    || ' 净额 ' || printf('%.2f', coalesce(OLD.cents, 0) / 100.0)
+    || ' 备注 ' || coalesce(OLD.note, '')
+    || ' 来源 ' || coalesce(OLD.source, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS quote_set
+    BEFORE INSERT ON quotes
+    WHEN NOT EXISTS(SELECT 1 FROM quotes WHERE symbol=NEW.symbol AND price=NEW.price)
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '设置报价', coalesce(NEW.symbol, '')
+    || ' ' || coalesce(NEW.price, '') || coalesce(' 原值 ' || (SELECT price FROM quotes WHERE symbol = NEW.symbol),
+                                                  ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS quote_changed
+    AFTER
+UPDATE ON quotes
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改报价', coalesce(OLD.symbol, '')
+    || ' ' || coalesce(OLD.price, '')
+    || ' → ' || coalesce(NEW.symbol, '')
+    || ' ' || coalesce(NEW.price, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS quote_deleted
+    AFTER
+DELETE
+ON quotes
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除报价', coalesce(OLD.symbol, '')
+    || ' ' || coalesce(OLD.price, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS category_set
+    BEFORE INSERT ON categories
+    WHEN NOT EXISTS(SELECT 1 FROM categories WHERE symbol=NEW.symbol AND kind=NEW.kind)
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '设置分类', coalesce(NEW.symbol, '')
+    || ' ' || coalesce(NEW.kind, '') || coalesce(' 原值 ' || (SELECT kind FROM categories WHERE symbol = NEW.symbol),
+                                                 ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS category_changed
+    AFTER
+UPDATE ON categories
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改分类', coalesce(OLD.symbol, '')
+    || ' ' || coalesce(OLD.kind, '')
+    || ' → ' || coalesce(NEW.symbol, '')
+    || ' ' || coalesce(NEW.kind, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS category_deleted
+    AFTER
+DELETE
+ON categories
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除分类', coalesce(OLD.symbol, '')
+    || ' ' || coalesce(OLD.kind, ''));
+END;

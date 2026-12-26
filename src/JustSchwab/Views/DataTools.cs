@@ -1,0 +1,133 @@
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using JustSchwab.Data;
+
+namespace JustSchwab.Views;
+
+internal partial class MainWindow
+{
+    private static readonly FilePickerFileType BackupType = new("JustSchwab 备份") { Patterns = ["*.sqlite"] };
+
+    private Button DataMenu()
+    {
+        var button = Btn("数据 ▾", () => Task.CompletedTask);
+        button.Name = "DataMenu";
+        var menu = new MenuFlyout();
+        Item("导出备份…", ExportBackup);
+        Item("从备份恢复…", RestoreBackup);
+        Item("操作记录", ShowAudit);
+        menu.Items.Add(new Separator());
+        Item("清空交易…", ClearTrades);
+        button.Flyout = menu;
+        return button;
+
+        void Item(string title, Func<Task> action)
+        {
+            var item = new MenuItem { Header = title };
+            item.Click += async (_, _) =>
+            {
+                try
+                {
+                    await action();
+                }
+                catch (Exception e)
+                {
+                    Services.Log.Error("操作未完成：" + title, e);
+                    await Message("操作未完成", e.Message);
+                }
+            };
+            menu.Items.Add(item);
+        }
+    }
+
+    private async Task ExportBackup()
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "导出备份",
+            SuggestedFileName = $"JustSchwab-{DateTime.Now:yyyyMMdd-HHmm}.sqlite",
+            DefaultExtension = "sqlite",
+            FileTypeChoices = [BackupType],
+            ShowOverwritePrompt = true
+        });
+        if (file == null)
+        {
+            return;
+        }
+
+        var path = file.TryGetLocalPath() ?? throw new Exception("请选择本地位置");
+        _db.Export(path);
+        await Message("导出完成", path + "\n\n文件包含全部账目，请妥善保管。");
+    }
+
+    private async Task RestoreBackup()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            { Title = "从备份恢复", FileTypeFilter = [BackupType] });
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var path = files[0].TryGetLocalPath() ?? throw new Exception("请选择本地文件");
+        var count = Store.Inspect(path);
+        await Dialog("确认恢复",
+            Wrapped($"当前 {_rows.Count} 笔交易将替换为备份中的 {count} 笔，报价和分类一并替换。\n" +
+                    "恢复前会自动备份当前账本。"),
+            "恢复", () =>
+            {
+                _db.Restore(path, _rows);
+                Reload();
+            });
+    }
+
+    internal async Task ClearTrades()
+    {
+        if (_rows.Count == 0)
+        {
+            await Message("清空交易", "当前没有交易");
+            return;
+        }
+
+        var manual = _rows.Count(t => t.Source == "手记");
+        string? backup = null;
+        await Dialog("确认清空",
+            Wrapped($"将删除全部 {_rows.Count} 笔交易，其中手动添加 {manual} 笔（无法从嘉信重新导入）。\n" +
+                    "分类和报价保留。清空前会自动备份，可用“从备份恢复”找回。"),
+            "清空", () =>
+            {
+                backup = _db.Clear(_rows);
+                Reload();
+            });
+        if (backup != null)
+        {
+            await Message("已清空", "清空前的账本备份在：\n" + backup);
+        }
+    }
+
+    internal Task ShowAudit()
+    {
+        var list = new StackPanel { Spacing = 8 };
+        foreach (var entry in _db.Audit())
+        {
+            list.Children.Add(
+                Wrapped($"{entry.AtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {entry.Action}\n{entry.Detail}"));
+        }
+
+        if (list.Children.Count == 0)
+        {
+            list.Children.Add(Label("暂无记录"));
+        }
+
+        return Dialog("操作记录（最近 500 条）", new ScrollViewer { Content = list, MaxHeight = 560 }, "关闭",
+            cancel: false);
+    }
+
+    private static TextBlock Wrapped(string text)
+    {
+        var block = Label(text, 13);
+        block.TextWrapping = TextWrapping.Wrap;
+        return block;
+    }
+}

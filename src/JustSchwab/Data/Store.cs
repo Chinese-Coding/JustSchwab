@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Data.Sqlite;
 
 namespace JustSchwab.Data;
+
+internal record AuditEntry(DateTime AtUtc, string Action, string Detail);
 
 internal class Store : IDisposable
 {
@@ -27,13 +30,7 @@ internal class Store : IDisposable
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
         _db.Open();
         using var c = _db.CreateCommand();
-        c.CommandText = """
-                        CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY,day TEXT,action TEXT,symbol TEXT,
-                            qty TEXT,price TEXT,cents INTEGER,note TEXT,source TEXT) STRICT;
-                        CREATE INDEX IF NOT EXISTS history ON trades(symbol,day);
-                        CREATE TABLE IF NOT EXISTS quotes(symbol TEXT PRIMARY KEY,price TEXT,updated TEXT) STRICT;
-                        CREATE TABLE IF NOT EXISTS categories(symbol TEXT PRIMARY KEY,kind TEXT NOT NULL) STRICT;
-                        """;
+        c.CommandText = Schema();
         c.ExecuteNonQuery();
         c.CommandText = "SELECT count(*) FROM pragma_table_info('trades') WHERE name='added_utc'";
         if ((long)c.ExecuteScalar()! != 0)
@@ -43,6 +40,188 @@ internal class Store : IDisposable
 
         c.CommandText = "ALTER TABLE trades ADD COLUMN added_utc INTEGER";
         c.ExecuteNonQuery();
+    }
+
+    private static string Schema()
+    {
+        using var stream = typeof(Store).Assembly.GetManifestResourceStream("Schema.sql")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    public List<AuditEntry> Audit(int limit = 500)
+    {
+        using var c = _db.CreateCommand();
+        c.CommandText = "SELECT at,action,detail FROM audit ORDER BY at DESC,id DESC LIMIT $limit";
+        c.Parameters.AddWithValue("$limit", limit);
+        using var r = c.ExecuteReader();
+        var entries = new List<AuditEntry>();
+        while (r.Read())
+        {
+            var at = DateTime.Parse(r.GetString(0), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+            entries.Add(new AuditEntry(at, r.GetString(1), r.GetString(2)));
+        }
+
+        return entries;
+    }
+
+    // 先写临时文件再改名，导出中途失败不会损坏同名的旧备份。
+    public void Export(string path)
+    {
+        var target = Path.GetFullPath(path);
+        if (_db.DataSource != ":memory:" && target == Path.GetFullPath(_db.DataSource))
+        {
+            throw new Exception("不能导出到正在使用的账本文件");
+        }
+
+        var temp = target + ".tmp";
+        File.Delete(temp);
+        try
+        {
+            using (var copy = Open(temp))
+            {
+                _db.BackupDatabase(copy);
+            }
+
+            File.Move(temp, target, true);
+            Record("导出备份", target);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    // 返回备份里的交易笔数；不是本程序的账本就抛出异常。只读打开，不改动源文件。
+    public static int Inspect(string path)
+    {
+        try
+        {
+            using var db = Open(path, SqliteOpenMode.ReadOnly);
+            using var c = db.CreateCommand();
+            c.CommandText = """
+                            SELECT count(*) FROM pragma_table_info('trades') WHERE name IN
+                                ('id','day','action','symbol','qty','price','cents','note','source')
+                            """;
+            if ((long)c.ExecuteScalar()! != 9)
+            {
+                throw new Exception("所选文件不是 JustSchwab 备份");
+            }
+
+            c.CommandText = "SELECT count(*) FROM trades";
+            return (int)(long)c.ExecuteScalar()!;
+        }
+        catch (SqliteException e)
+        {
+            throw new Exception("无法读取备份文件", e);
+        }
+    }
+
+    // 清空交易，保留分类和报价。返回清空前自动备份的路径。
+    public string Clear(List<Trade> current)
+    {
+        var backup = AutoBackup("清空前");
+        using var tx = _db.BeginTransaction();
+        CheckCurrent(current, tx);
+        Record("清空交易", $"{current.Count} 笔，备份 {backup}", tx);
+        Execute("DELETE FROM trades", tx);
+        tx.Commit();
+        return backup;
+    }
+
+    // 用备份替换交易、报价和分类。审计记录只合并、不覆盖。
+    public string Restore(string path, List<Trade> current)
+    {
+        Inspect(path);
+        var temp = Path.GetTempFileName();
+        try
+        {
+            File.Copy(path, temp, true);
+            new Store(temp).Dispose(); // 在副本上补齐旧版备份缺少的表和列
+            var backup = AutoBackup("恢复前");
+            Execute("ATTACH DATABASE $p0 AS src", null, temp);
+            try
+            {
+                using var tx = _db.BeginTransaction();
+                CheckCurrent(current, tx);
+                Record("从备份恢复", $"{Path.GetFullPath(path)}，原账本备份 {backup}", tx);
+                Execute("""
+                        INSERT INTO audit(at,action,detail)
+                        SELECT at,action,detail FROM src.audit s WHERE NOT EXISTS(
+                            SELECT 1 FROM main.audit m WHERE m.at=s.at AND m.action=s.action AND m.detail=s.detail);
+                        DELETE FROM main.trades;
+                        DELETE FROM main.quotes;
+                        DELETE FROM main.categories;
+                        INSERT INTO main.trades(id,day,action,symbol,qty,price,cents,note,source,added_utc)
+                            SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc FROM src.trades;
+                        INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
+                        INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
+                        """, tx);
+                _ = new Book(Load(tx));
+                tx.Commit();
+            }
+            finally
+            {
+                Execute("DETACH DATABASE src", null);
+            }
+
+            return backup;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    private string AutoBackup(string reason)
+    {
+        if (_db.DataSource == ":memory:")
+        {
+            return "（内存账本，未备份）";
+        }
+
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_db.DataSource))!, "backups");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"{reason}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.sqlite");
+        Export(path);
+        return path;
+    }
+
+    private static SqliteConnection Open(string file, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = file, Mode = mode, Pooling = false }.ToString());
+        db.Open();
+        return db;
+    }
+
+    private void Execute(string sql, SqliteTransaction? tx, params object[] args)
+    {
+        using var c = _db.CreateCommand();
+        c.Transaction = tx;
+        c.CommandText = sql;
+        for (var i = 0; i < args.Length; i++)
+        {
+            c.Parameters.AddWithValue("$p" + i, args[i]);
+        }
+
+        c.ExecuteNonQuery();
+    }
+
+    private void Record(string action, string detail, SqliteTransaction? tx = null)
+    {
+        Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%f','now'),$p0,$p1)", tx,
+            action, detail);
+        Log.Info(action);
+    }
+
+    private void CheckCurrent(List<Trade> current, SqliteTransaction tx)
+    {
+        if (!Load(tx).SequenceEqual(current))
+        {
+            throw new Exception("其他窗口已更新账本，请重新打开");
+        }
     }
 
     public void ApplyCategories(Book book)
@@ -133,10 +312,7 @@ internal class Store : IDisposable
         Dictionary<string, string>? timestamps = null)
     {
         using var tx = _db.BeginTransaction();
-        if (!Load(tx).SequenceEqual(current))
-        {
-            throw new Exception("其他窗口已更新账本，请重新打开");
-        }
+        CheckCurrent(current, tx);
 
         if (remove != 0)
         {
@@ -167,19 +343,12 @@ internal class Store : IDisposable
 
         _ = new Book(Load(tx));
         tx.Commit();
+        Log.Info($"账本已保存：新增 {additions.Count}，删除 {(remove != 0 ? 1 : 0)}，报价 {prices?.Count ?? 0}");
         return;
 
         void Run(string sql, params object[] args)
         {
-            using var c = _db.CreateCommand();
-            c.Transaction = tx;
-            c.CommandText = sql;
-            for (var i = 0; i < args.Length; i++)
-            {
-                c.Parameters.AddWithValue("$p" + i, args[i]);
-            }
-
-            c.ExecuteNonQuery();
+            Execute(sql, tx, args);
         }
     }
 

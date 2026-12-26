@@ -96,6 +96,7 @@ internal partial class MainWindow : Window
             }
             catch (Exception e)
             {
+                Log.Error("操作未完成：" + title, e);
                 await Message("操作未完成", e.Message);
             }
         };
@@ -140,7 +141,7 @@ internal partial class MainWindow : Window
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         Dock(header,
             Line(Btn("持仓报价", () => Import(true)), Btn("导入交易", () => Import(false)),
-                Btn("＋ 记一笔", Manual, true)), Avalonia.Controls.Dock.Right);
+                Btn("＋ 记一笔", Manual, true), DataMenu()), Avalonia.Controls.Dock.Right);
         var brand = Label("JustSchwab", 23);
         brand.FontWeight = FontWeight.Bold;
         var currency = Label("个人账户   /   USD", 13);

@@ -128,6 +128,7 @@ internal partial class MainWindow
         }
         catch (Exception ex)
         {
+            Log.Error("报价更新失败", ex);
             _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message;
         }
         finally

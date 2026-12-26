@@ -33,6 +33,11 @@ internal class Program : Application
     private static void Main(string[] args)
     {
         Directory.CreateDirectory(Root);
+        Log.Start(Root);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Log.Error("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
+        TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("后台任务异常", e.Exception);
+        Log.Info("启动 " + typeof(Program).Assembly.GetName().Version);
         if (!OperatingSystem.IsWindows() && !File.Exists(FileName))
         {
             var files = Directory.GetFiles(Root, "*_Transactions_*.csv");
@@ -50,7 +55,20 @@ internal class Program : Application
             return;
         }
 
-        AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+        try
+        {
+            AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+            Log.Info("退出");
+        }
+        catch (Exception e)
+        {
+            Log.Error("程序异常退出", e);
+            throw;
+        }
+        finally
+        {
+            Log.Close();
+        }
     }
 
     public override void Initialize()
