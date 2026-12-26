@@ -3,17 +3,25 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
+// 核算核心：把全部流水按日期顺序过一遍，算出持仓、成本、已实现盈亏和收入。
+// 结果不落库，账本一变就重新计算。构造函数也被用作校验：流水自相矛盾时抛 FormatException。
 internal partial class Book
 {
+    // 一次平仓：对应的交易、平掉的数量和分摊到的成本。
     public record Closing(Trade Trade, decimal Quantity, decimal Cost)
     {
         public decimal Gain => Trade.Cash - Cost;
     }
 
+    // 平仓明细
     public List<Closing> closings = [];
+    // 股息、利息、费用等
     public List<Trade> distributions = [];
+    // 按代码索引的持仓
     public Dictionary<string, Position> assets = new();
+    // 需要人工核对的问题
     public List<string> issues = [];
+    // 流水现金, 净入金, 已实现盈亏, 股息及其他
     public decimal cash, net, real, income;
 
     public static bool Expiry(string a)
@@ -21,6 +29,7 @@ internal partial class Book
         return a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
     }
 
+    // 操作对持仓的影响：1 买入开多，-1 卖出开空，2 卖出平多，-2 买入平空，0 不影响持仓。
     public static int Side(string a)
     {
         return a switch
@@ -35,6 +44,7 @@ internal partial class Book
 
     public Book(IEnumerable<Trade> rows)
     {
+        // 内部转账成对出现，按（日期, 代码）累加数量，正常情况下应抵消为 0。
         var journals = new Dictionary<(DateOnly, string), decimal>();
         foreach (var t in rows.OrderBy(t => t.Day))
         {
@@ -42,6 +52,7 @@ internal partial class Book
             var v = t.Cash;
             var s = t.Symbol;
             var q = Math.Abs(t.Qty);
+            // 所有流水都计入现金，之后再按类型归类。
             cash += v;
             switch (a)
             {
@@ -66,6 +77,7 @@ internal partial class Book
                 or "Short Term Cap Gain" or "Bond Interest";
             var side = Side(a);
             var label = $"{t.Day:yyyy-MM-dd} {s} {a}";
+            // 不认识的操作只影响现金，并记一条提示。
             if (!div && side == 0 && !Expiry(a))
             {
                 issues.Add(label + " 仅计现金");
@@ -82,11 +94,13 @@ internal partial class Book
                 assets[s] = p = new Position(s);
             }
 
+            // 带开平仓字样的一定是期权。
             if (a.EndsWith(" to Open") || a.EndsWith(" to Close"))
             {
                 p.kind = "期权";
             }
 
+            // 根据嘉信备注里的关键词判断基金还是股票；基金关键词优先。
             if (t.Source != "手记" && p.kind is "未分类" or "股票")
             {
                 if (FundNoteRegex().IsMatch(t.Note))
@@ -99,6 +113,7 @@ internal partial class Book
                 }
             }
 
+            // 股息类只记收入，不改变持仓。
             if (div)
             {
                 distributions.Add(t);
@@ -109,6 +124,7 @@ internal partial class Book
 
             p.last = t.Day;
             p.expired = Expiry(a);
+            // 到期流水没有方向，按当前持仓推断；没写数量时视为全部到期。
             if (p.expired)
             {
                 if (p.kind != "期权")
@@ -128,6 +144,8 @@ internal partial class Book
                 throw new FormatException(label + " 数量无效");
             }
 
+            // 开仓：数量增加（空头为负），成本减去净额（买入净额为负，所以成本增加）。
+            // 已有反向持仓或净额正负不对时报错。
             if (Math.Abs(side) == 1)
             {
                 if (p.qty * side < 0 || v * side > 0)
@@ -145,6 +163,7 @@ internal partial class Book
                     throw new FormatException(label + " 平仓异常，请检查缺失或重复的交易");
                 }
 
+                // 平仓：按平均成本分摊；全部平掉时直接取剩余成本，避免除法留下尾差。
                 var cost = q == Math.Abs(p.qty) ? p.basis : p.basis * q / Math.Abs(p.qty);
                 closings.Add(new Closing(t, q, cost));
                 p.real += v - cost;
@@ -159,6 +178,7 @@ internal partial class Book
             issues.Add(j.Key + " 转账数量未抵消");
         }
 
+        // 过了到期日却还有持仓的期权，提示用户核对。
         foreach (var p in assets.Values.Where(p => p.qty != 0 && p.kind == "期权"))
         {
             var parts = p.code.Split(' ');

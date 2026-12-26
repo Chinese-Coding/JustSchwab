@@ -2,74 +2,44 @@
 -- 已有的表和触发器不会被覆盖：修改定义时要另写迁移（触发器可先 DROP 再 CREATE）。
 -- trades.added_utc 列由 Store.cs 补加，兼容旧账本。
 
+-- 交易流水。qty、price 用文本保存以保持小数精度，cents 是净额（美分）。
 CREATE TABLE IF NOT EXISTS trades
 (
-    id
-    INTEGER
-    PRIMARY
-    KEY,
-    day
-    TEXT,
-    action
-    TEXT,
-    symbol
-    TEXT,
-    qty
-    TEXT,
-    price
-    TEXT,
-    cents
-    INTEGER,
-    note
-    TEXT,
-    source
-    TEXT
+    id     INTEGER PRIMARY KEY,
+    day    TEXT,
+    action TEXT,
+    symbol TEXT,
+    qty    TEXT,
+    price  TEXT,
+    cents  INTEGER,
+    note   TEXT,
+    source TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
 
+-- 每个代码的最新报价。
 CREATE TABLE IF NOT EXISTS quotes
 (
-    symbol
-    TEXT
-    PRIMARY
-    KEY,
-    price
-    TEXT,
-    updated
-    TEXT
+    symbol  TEXT PRIMARY KEY,
+    price   TEXT,
+    updated TEXT
 ) STRICT;
 
+-- 用户手动指定的证券类别。
 CREATE TABLE IF NOT EXISTS categories
 (
-    symbol
-    TEXT
-    PRIMARY
-    KEY,
-    kind
-    TEXT
-    NOT
-    NULL
+    symbol TEXT PRIMARY KEY,
+    kind   TEXT NOT NULL
 ) STRICT;
 
+-- 操作记录。下面两个触发器禁止修改和删除它。
 CREATE TABLE IF NOT EXISTS audit
 (
-    id
-    INTEGER
-    PRIMARY
-    KEY,
-    at
-    TEXT
-    NOT
-    NULL,
-    action
-    TEXT
-    NOT
-    NULL,
-    detail
-    TEXT
-    NOT
-    NULL
+    id     INTEGER PRIMARY KEY,
+    at     TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL
 ) STRICT;
 
 CREATE TRIGGER IF NOT EXISTS audit_no_update
@@ -87,6 +57,7 @@ BEGIN
 SELECT RAISE(ABORT, '审计记录不可删除');
 END;
 
+-- 以下触发器在交易、报价、分类发生增删改时自动写操作记录。
 CREATE TRIGGER IF NOT EXISTS trade_added
     AFTER INSERT ON trades
 BEGIN
@@ -144,6 +115,7 @@ VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除交易', '#' || OLD.id
     || ' 来源 ' || coalesce(OLD.source, ''));
 END;
 
+-- 只在价格确实变化时记录。
 CREATE TRIGGER IF NOT EXISTS quote_set
     BEFORE INSERT ON quotes
     WHEN NOT EXISTS(SELECT 1 FROM quotes WHERE symbol=NEW.symbol AND price=NEW.price)

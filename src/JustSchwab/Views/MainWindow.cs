@@ -12,9 +12,13 @@ using JustSchwab.ViewModels;
 
 namespace JustSchwab.Views;
 
+// 主窗口。MainWindow 是 partial class，拆在 Views/ 下多个文件里：
+// 本文件负责布局、导航和四个页面的表格；Appearance 配色与主题；Breakdown 收益明细；Categories 类别筛选；
+// DataTools “数据”菜单；Dialogs 弹窗、记账和导入；Holdings 持仓计算与排序；Paging 分页；Quotes 报价。
 internal partial class MainWindow : Window
 {
     private readonly Store _db;
+    // _rows、_book、_prices 是当前账本的内存副本，Reload() 时整体刷新。
     private List<Trade> _rows = [];
     private Book _book = new([]);
     private Dictionary<string, decimal> _prices = new();
@@ -23,6 +27,7 @@ internal partial class MainWindow : Window
     private readonly TextBlock _countLabel = Label("", 13);
     private static readonly string[] Names = ["当前持仓", "清仓与到期", "交易流水", "月度汇总"];
 
+    // 从某页跳到流水页时记下来源，供“返回”按钮还原。
     private record Origin(int Page, string? Search, string[] Categories, Vector Offset);
 
     private Origin? _origin;
@@ -50,9 +55,11 @@ internal partial class MainWindow : Window
     };
 
     private readonly TextBlock _status = Label("");
+    // _page：当前页（对应 Names 的下标）。_exact：只看某个证券时的代码。
     private int _page;
     private string? _exact;
 
+    // 以下几个是创建控件的小工具。Line：横向排列一组控件。
     private static StackPanel Line(params Control[] items)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -75,6 +82,7 @@ internal partial class MainWindow : Window
         };
     }
 
+    // 异步按钮。操作抛出的异常在这里统一记日志并弹窗。
     private Button Btn(string title, Func<Task> action, bool primary = false)
     {
         var b = new Button
@@ -103,6 +111,7 @@ internal partial class MainWindow : Window
         return b;
     }
 
+    // 同步版本的 Btn。
     private Button Click(string title, Action f, bool primary = false)
     {
         return Btn(title, () =>
@@ -118,6 +127,7 @@ internal partial class MainWindow : Window
         p.Children.Add(c);
     }
 
+    // 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
     public MainWindow(Store store, bool? updateOnStartup = null)
     {
         _db = store;
@@ -201,6 +211,7 @@ internal partial class MainWindow : Window
         Reload();
     }
 
+    // 重新从数据库读取、重算账本，并刷新汇总卡片和表格。任何写操作之后都要调用。
     private void Reload()
     {
         _rows = _db.Load();
@@ -212,6 +223,7 @@ internal partial class MainWindow : Window
         _summary.Children.Clear();
         var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
         var missing = holdings.Count(p => !_prices.ContainsKey(p.code));
+        // 账户估值 = 流水现金 + 持仓市值。缺报价或有待核对项时不显示，避免给出错误数字。
         decimal? total = missing > 0 || _book.issues.Count > 0
             ? null
             : _book.cash + holdings.Sum(p => p.Units * _prices[p.code]);
@@ -273,6 +285,7 @@ internal partial class MainWindow : Window
         }
     }
 
+    // F：金额格式，空值显示“—”。D：数量格式，去掉多余的 0。
     private static string F(decimal? n)
     {
         return n?.ToString("N2") ?? "—";
@@ -283,6 +296,7 @@ internal partial class MainWindow : Window
         return n.ToString("0.#########");
     }
 
+    // 跳到交易流水页，可按证券或月份过滤。
     private void OpenLedger(string? code = null, string? period = null)
     {
         var source = new Origin(_page, _search.Text, [.. _categories], _scroll.Offset);
@@ -302,6 +316,7 @@ internal partial class MainWindow : Window
         _scroll.Offset = source.Offset;
     }
 
+    // 切换页面并重置筛选条件。_navigating 为 true 时，控件变化事件不会重复触发刷新。
     private void Go(int i, string? code = null, string? period = null, Origin? from = null, Origin? restore = null)
     {
         _navigating = true;
@@ -338,6 +353,7 @@ internal partial class MainWindow : Window
 
     private const int ColumnGap = 12;
 
+    // 各页表格的列宽。
     private int[] Widths()
     {
         return _page switch
@@ -366,6 +382,7 @@ internal partial class MainWindow : Window
         }
     }
 
+    // 按当前页和筛选条件重画页签、筛选栏和表格。页号：0 持仓，1 清仓与到期，2 流水，3 月度汇总。
     private void Render()
     {
         SizeTable();
@@ -434,6 +451,7 @@ internal partial class MainWindow : Window
                         "美国国债" => " 面值",
                         _ => ""
                     },
+                    // 均价 = 成本 ÷ 单位数；回本价再扣掉这只证券的已实现盈亏。
                     (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
                     quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), F(p.real), F(p.income),
                     F(h.Total));
@@ -493,6 +511,7 @@ internal partial class MainWindow : Window
             Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金");
             var monthly = new List<object[]>();
             var last = new Book([]);
+            // 每月用“截至月末的账本”减“截至上月末的账本”得到当月数字。
             foreach (var m in _rows.GroupBy(t => t.Day.ToString("yyyy-MM")))
             {
                 var next = new Book(_rows.TakeWhile(t => t.Day <= m.Last().Day));
@@ -557,6 +576,7 @@ internal partial class MainWindow : Window
 
         return;
 
+        // 一行是否通过类别、证券和搜索词筛选。
         bool Match(string s, string more = "")
         {
             var kind = _book.assets.GetValueOrDefault(s)?.kind ?? "资金及其他";
@@ -566,6 +586,7 @@ internal partial class MainWindow : Window
                    && (s + " " + more).Contains(term, StringComparison.OrdinalIgnoreCase);
         }
 
+        // 往表格加一行；第一次调用生成的是表头。cells 可以是文字或控件。
         void Add(params object[] cells)
         {
             var heading = _content.Children.Count == 0;
@@ -627,6 +648,7 @@ internal partial class MainWindow : Window
             }
         }
 
+        // ProfitColumn：需要按盈亏着色的列。NumberColumn：需要右对齐的列。
         bool ProfitColumn(int i)
         {
             return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 };

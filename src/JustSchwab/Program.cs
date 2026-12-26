@@ -7,10 +7,13 @@ using JustSchwab.Views;
 
 namespace JustSchwab;
 
+// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
 internal class Program : Application
 {
     public static readonly string Root = DataDirectory();
 
+    // 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
+    // 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
     private static string DataDirectory()
     {
         if (!OperatingSystem.IsWindows())
@@ -38,6 +41,8 @@ internal class Program : Application
             Log.Error("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
         TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("后台任务异常", e.Exception);
         Log.Info("启动 " + typeof(Program).Assembly.GetName().Version);
+        // 还没有账本，且数据目录里恰好有一个嘉信导出的 CSV 时，直接导入它。
+        // new Book(rows) 只用来校验：流水自相矛盾时会抛异常，避免写入坏数据。
         if (!OperatingSystem.IsWindows() && !File.Exists(FileName))
         {
             var files = Directory.GetFiles(Root, "*_Transactions_*.csv");
@@ -48,8 +53,10 @@ internal class Program : Application
                 using var db = new Store(FileName);
                 db.Save([], rows);
             }
+            Log.Info("数据导入成功");
         }
 
+        // --init：只做上面的初始化，不打开界面。
         if (args.Contains("--init"))
         {
             return;

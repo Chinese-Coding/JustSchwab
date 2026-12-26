@@ -7,6 +7,7 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
+    // 当前选中的类别（可多选），空表示全部。
     private readonly HashSet<string> _categories = [];
 
     private void ToggleCategory(string kind)
@@ -23,6 +24,7 @@ internal partial class MainWindow
         FirstPage();
     }
 
+    // 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
     private void CategoryChips()
     {
         var assets = _book.assets.Values.Where(p => p.qty != 0 == (_page == 0)).ToList();
@@ -46,6 +48,7 @@ internal partial class MainWindow
         }
     }
 
+    // 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
     private Control AssetLink(Position p)
     {
         var link = Click(p.code, () => OpenLedger(p.code));

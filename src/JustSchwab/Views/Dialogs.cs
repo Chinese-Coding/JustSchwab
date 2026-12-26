@@ -10,6 +10,7 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
+    // 通用弹窗。点确定时执行 apply；apply 抛异常则在弹窗内显示错误且不关闭。
     private Task<bool> Dialog(string title, Control body, string ok, Action? apply = null, bool cancel = true)
     {
         var win = new Window
@@ -52,12 +53,14 @@ internal partial class MainWindow
         return win.ShowDialog<bool>(this);
     }
 
+    // 只有“关闭”按钮的提示框。
     private Task<bool> Message(string title, string text)
     {
         return Dialog(title,
             new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "关闭", cancel: false);
     }
 
+    // 删除单笔交易。
     private Task Delete(Trade t)
     {
         return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}   {F(t.Cash)}"),
@@ -68,6 +71,7 @@ internal partial class MainWindow
             });
     }
 
+    // 手动录入某个证券的报价。
     private Task Quote(string s)
     {
         var price = new TextBox { Text = _prices.TryGetValue(s, out var v) ? D(v) : "", Watermark = "美元" };
@@ -83,6 +87,7 @@ internal partial class MainWindow
         });
     }
 
+    // “记一笔”表单。options 是存入账本的嘉信操作名，labels 是对应的中文，两个数组顺序必须一致。
     private Task Manual()
     {
         var form = new StackPanel { Spacing = 10 };
@@ -141,6 +146,7 @@ internal partial class MainWindow
                 throw new Exception("数量、价格和费用必须为非负数");
             }
 
+            // sign：付钱为 -1，收钱为 1。净额留空时，买卖按 单位数 × 价格 × 方向 − 手续费 计算。
             var sign = a is "Buy" or "Buy to Open" or "Buy to Close" or "Reinvest Shares" or "Wire Sent"
                 or "Service Fee" or "NRA Tax Adj"
                 ? -1
@@ -176,6 +182,7 @@ internal partial class MainWindow
         }
     }
 
+    // 导入文件。quote=true 导入报价 CSV，否则导入交易。
     private async Task Import(bool quote)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -211,6 +218,7 @@ internal partial class MainWindow
             return;
         }
 
+        // 过滤掉账本里已有的交易，让用户勾选确认。
         var incoming = Trade.Read(path);
         var added = Trade.NewRows(_rows, incoming);
         if (added.Count == 0)
@@ -225,6 +233,7 @@ internal partial class MainWindow
         var checks = new List<CheckBox>();
         foreach (var t in added)
         {
+            // 和某条手动记录的日期、代码、数量相同时默认不勾选，避免重复入账。
             var match = _rows.Any(r =>
                 r.Day == t.Day && r.Symbol == t.Symbol && r.Source == "手记" && Math.Abs(t.Qty) == Math.Abs(r.Qty));
             var check = new CheckBox

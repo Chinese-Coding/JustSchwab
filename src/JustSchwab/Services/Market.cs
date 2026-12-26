@@ -4,10 +4,12 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
+// 从 Yahoo Finance 获取报价。
 internal static partial class Market
 {
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(9) };
 
+    // 把账本里的代码转成 Yahoo 的代码；返回 null 表示无法自动查询。
     public static string? Ticker(Position p)
     {
         if (p.kind == "美国国债")
@@ -16,14 +18,17 @@ internal static partial class Market
         }
 
         var code = p.code;
+        // 期权格式“代码 到期日 行权价 P/C”，转成 代码 + yyMMdd + P/C + 8 位行权价（行权价 × 1000）。
         if (p.kind == "期权")
         {
             var parts = code.Split(' ');
-            if (parts.Length != 4 || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
-                                  || expiry < DateOnly.FromDateTime(DateTime.Today) ||
-                                  !decimal.TryParse(parts[2], out var strike)
-                                  || !OptionRootRegex().IsMatch(parts[0]) ||
-                                  parts[3] is not ("P" or "C"))
+            if (parts.Length != 4
+                || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
+                || expiry < DateOnly.FromDateTime(DateTime.Today)
+                || !decimal.TryParse(parts[2], out var strike)
+                || !OptionRootRegex().IsMatch(parts[0]) ||
+                parts[3] is not ("P" or "C")
+               )
             {
                 return null;
             }
@@ -42,9 +47,11 @@ internal static partial class Market
             return null;
         }
 
+        // todo: 目前只能处理 BRK (伯克希尔哈撒韦) 这家公司, 其他的目前处理不了
         return code is "BRKA" or "BRKB" ? "BRK-" + code[^1] : code.Replace('.', '-');
     }
 
+    // 解析返回的 JSON。代码或币种不符、价格不大于 0、时间超过 5 天前或超前 10 分钟以上都视为异常。
     internal static (decimal Price, DateTimeOffset Time) Parse(string json, string ticker)
     {
         using var doc = JsonDocument.Parse(json);
@@ -52,9 +59,10 @@ internal static partial class Market
         var time = DateTimeOffset.FromUnixTimeSeconds(meta.GetProperty("regularMarketTime").GetInt64());
         var price = meta.GetProperty("regularMarketPrice").GetDecimal();
         var age = DateTimeOffset.UtcNow - time;
-        if (meta.GetProperty("symbol").GetString() != ticker || meta.GetProperty("currency").GetString() != "USD"
-                                                             || price <= 0 || age.TotalDays > 5 ||
-                                                             age.TotalMinutes < -10)
+        if (meta.GetProperty("symbol").GetString() != ticker
+            || meta.GetProperty("currency").GetString() != "USD"
+            || price <= 0 || age.TotalDays > 5 || age.TotalMinutes < -10
+           )
         {
             throw new InvalidDataException("代码、币种或报价时间异常");
         }

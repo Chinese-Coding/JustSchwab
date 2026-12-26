@@ -6,12 +6,14 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
+    // 这个文件存在表示用户关闭了“启动时更新”。
     private static readonly string Offline = Path.Combine(Program.Root, "quotes.offline");
     private readonly TextBlock _quoteStatus = Label("", 12);
     private readonly Button _refresh;
     private Dictionary<string, string> _quoteTimes = new();
     private bool _closed;
 
+    // 搭建底部状态栏（外观、自动更新开关、刷新按钮）。
     private void SetupQuotes(DockPanel root, bool updateOnStartup)
     {
         var auto = new CheckBox { Content = "启动时更新", IsChecked = updateOnStartup, FontSize = 12 };
@@ -62,6 +64,7 @@ internal partial class MainWindow
         };
     }
 
+    // 并发查询所有持仓的报价（最多同时 3 个），成功的写入账本，失败的保留原值。
     private async Task UpdateQuotes()
     {
         if (!_refresh.IsEnabled)
@@ -105,6 +108,7 @@ internal partial class MainWindow
                 return;
             }
 
+            // 查询期间账本被重新加载过，这次结果作废。
             if (snapshot != _rows)
             {
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";

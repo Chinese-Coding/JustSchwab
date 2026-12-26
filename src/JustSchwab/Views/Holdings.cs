@@ -7,6 +7,7 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
+    // 持仓页的一行。Value 市值，Share 占比，Floating 浮动盈亏，Total 总盈亏；缺报价时为 null。
     private record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
     {
         public decimal? Floating => Value - Position.basis;
@@ -16,6 +17,7 @@ internal partial class MainWindow
     private string _sort = "市值";
     private bool _ascending;
 
+    // 计算每个持仓的市值和占比。
     // Shares are measured against all long positions, so category filters and search do not change them.
     // Short positions and positions without a quote have no share.
     private List<HoldingRow> Holdings()
@@ -29,6 +31,7 @@ internal partial class MainWindow
         return priced.Select(h => h with { Share = h.Value > 0 ? h.Value / total : null }).ToList();
     }
 
+    // 按当前选中的列排序。
     private IEnumerable<HoldingRow> Sorted(IEnumerable<HoldingRow> holdings)
     {
         if (_sort == "证券 / 合约")
@@ -54,6 +57,7 @@ internal partial class MainWindow
             .ThenBy(h => h.Position.code, StringComparer.Ordinal);
     }
 
+    // 可点击排序的表头：再点一次反向。
     private Button SortHeader(string title)
     {
         var active = _sort == title;

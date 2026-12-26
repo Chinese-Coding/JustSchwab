@@ -6,6 +6,9 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace JustSchwab.Models;
 
+// 一笔流水，对应数据库 trades 表的一行。
+// Cents 是净额（美分，用整数避免舍入误差）：收到钱为正，付出钱为负。
+// Source 是来源：手记 / CSV / JSON。Added 是写入账本的时间，同一批导入的值相同。
 internal partial record Trade(
     DateOnly Day,
     string Action,
@@ -21,24 +24,31 @@ internal partial record Trade(
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Cents / 100m;
 
+    // 统一证券代码写法：去首尾空格、转大写、连续空白压成一个。
     public static string Code(string s)
     {
         return WhitespaceRegex().Replace(s.Trim().ToUpperInvariant(), " ");
     }
 
+    // 解析金额文本，支持 $、千分位和括号表示的负数；空白按 0 处理。
     public static decimal Number(string s)
     {
         return string.IsNullOrWhiteSpace(s)
             ? 0
-            : decimal.Parse(s.Replace("$", ""), NumberStyles.Number | NumberStyles.AllowParentheses,
-                CultureInfo.InvariantCulture);
+            : decimal.Parse(
+                s.Replace("$", ""),
+                NumberStyles.Number | NumberStyles.AllowParentheses,
+                CultureInfo.InvariantCulture
+            );
     }
 
+    // 美元转美分，四舍五入。
     public static long Money(decimal n)
     {
         return (long)decimal.Round(n * 100, 0, MidpointRounding.AwayFromZero);
     }
 
+    // 读 CSV，每行返回“列名 → 值”。第一个包含全部 required 列的行当作表头，之前的行忽略。
     public static IEnumerable<Dictionary<string, string>> Csv(string path, params string[] required)
     {
         using var reader = new TextFieldParser(path);
@@ -82,6 +92,7 @@ internal partial record Trade(
         }
     }
 
+    // 读嘉信导出的 CSV 或 JSON，返回按日期从早到晚排列的交易。
     public static List<Trade> Read(string path)
     {
         IEnumerable<Dictionary<string, string>> rows;
@@ -105,23 +116,27 @@ internal partial record Trade(
         return
         [
             .. rows.Select(r =>
-            {
-                var date = r["Date"].Split(' ')[0];
-                var action = r["Action"];
-                if (string.IsNullOrWhiteSpace(r["Amount"]) && action != "Journal" && !Book.Expiry(action))
                 {
-                    throw new FormatException(date + " " + action + " 缺少净额");
-                }
+                    // 日期可能写成 "a as of b"，取第一个日期；原文会保留在备注里。
+                    var date = r["Date"].Split(' ')[0];
+                    var action = r["Action"];
+                    if (string.IsNullOrWhiteSpace(r["Amount"]) && action != "Journal" && !Book.Expiry(action))
+                    {
+                        throw new FormatException(date + " " + action + " 缺少净额");
+                    }
 
-                return new Trade(
-                    DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture),
-                    action,
-                    Code(r["Symbol"]), Number(r["Quantity"]),
-                    Number(r.GetValueOrDefault("Price", "")),
-                    Money(Number(r["Amount"])),
-                    r.GetValueOrDefault("Description", "") + " " + r["Date"],
-                    json ? "JSON" : "CSV");
-            }).Reverse().OrderBy(t => t.Day)
+                    return new Trade(
+                        DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture),
+                        action,
+                        Code(r["Symbol"]), Number(r["Quantity"]),
+                        Number(r.GetValueOrDefault("Price", "")),
+                        Money(Number(r["Amount"])),
+                        r.GetValueOrDefault("Description", "") + " " + r["Date"],
+                        json ? "JSON" : "CSV"
+                    );
+                    // 先倒序再按日期稳定排序，使同一天内的交易顺序与文件中相反（嘉信文件是新的在前）。
+                }
+            ).Reverse().OrderBy(t => t.Day)
         ];
     }
 

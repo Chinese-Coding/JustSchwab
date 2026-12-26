@@ -6,25 +6,31 @@ using Microsoft.Data.Sqlite;
 
 namespace JustSchwab.Data;
 
+// 一条操作记录。
 internal record AuditEntry(DateTime AtUtc, string Action, string Detail);
 
+// 账本的数据库访问层。所有读写 SQLite 的代码都在这里。
 internal class Store : IDisposable
 {
     private readonly SqliteConnection _db;
 
     public string DataSource => _db.DataSource;
 
+    // 指定 SQLite 原生库：Windows 用随程序带的 e_sqlite3，其他系统用系统的 libsqlite3.so.0。
     static Store()
     {
-        NativeLibrary.SetDllImportResolver(typeof(SQLitePCL.SQLite3Provider_sqlite3).Assembly,
+        NativeLibrary.SetDllImportResolver(
+            typeof(SQLitePCL.SQLite3Provider_sqlite3).Assembly,
             (name, assembly, _) => name != "sqlite3"
                 ? IntPtr.Zero
                 : OperatingSystem.IsWindows()
                     ? NativeLibrary.Load("e_sqlite3", assembly, null)
-                    : NativeLibrary.Load("libsqlite3.so.0"));
+                    : NativeLibrary.Load("libsqlite3.so.0")
+        );
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
+    // 打开账本：建表和触发器，旧账本缺 added_utc 列时补上。
     public Store(string file)
     {
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
@@ -49,6 +55,7 @@ internal class Store : IDisposable
         return reader.ReadToEnd();
     }
 
+    // 读取最近的操作记录，新的在前。
     public List<AuditEntry> Audit(int limit = 500)
     {
         using var c = _db.CreateCommand();
@@ -213,6 +220,7 @@ internal class Store : IDisposable
         }
     }
 
+    // 危险操作前的自动备份，放在账本旁的 backups/ 目录。
     private string AutoBackup(string reason)
     {
         if (_db.DataSource == ":memory:")
@@ -235,6 +243,7 @@ internal class Store : IDisposable
         return db;
     }
 
+    // 执行一条 SQL，args 依次绑定到 $p0、$p1……（参数化，不拼接字符串）。
     private void Execute(string sql, SqliteTransaction? tx, params object[] args)
     {
         using var c = _db.CreateCommand();
@@ -248,6 +257,7 @@ internal class Store : IDisposable
         c.ExecuteNonQuery();
     }
 
+    // 手动写一条操作记录（增删改数据本身由触发器记录）。
     private void Record(string action, string detail, SqliteTransaction? tx = null)
     {
         Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%f','now'),$p0,$p1)", tx,
@@ -255,6 +265,7 @@ internal class Store : IDisposable
         Log.Info(action);
     }
 
+    // 防止多开窗口互相覆盖：界面上的数据和库里的不一致就拒绝写入。
     private void CheckCurrent(List<Trade> current, SqliteTransaction tx)
     {
         if (!Load(tx).SequenceEqual(current))
@@ -263,6 +274,7 @@ internal class Store : IDisposable
         }
     }
 
+    // 用用户手动指定的类别覆盖自动识别结果；期权和国债不受影响。
     public void ApplyCategories(Book book)
     {
         using var c = _db.CreateCommand();
@@ -277,6 +289,7 @@ internal class Store : IDisposable
         }
     }
 
+    // 保存类别；选“自动识别”表示删除手动设置。
     public void SetCategory(string symbol, string kind)
     {
         using var c = _db.CreateCommand();
@@ -292,6 +305,7 @@ internal class Store : IDisposable
         c.ExecuteNonQuery();
     }
 
+    // 按日期和录入顺序读出全部交易。
     public List<Trade> Load(SqliteTransaction? tx = null)
     {
         using var c = _db.CreateCommand();
@@ -318,6 +332,7 @@ internal class Store : IDisposable
         return rows;
     }
 
+    // 代码 → 报价。
     public Dictionary<string, decimal> Prices()
     {
         using var c = _db.CreateCommand();
@@ -332,6 +347,7 @@ internal class Store : IDisposable
         return prices;
     }
 
+    // 代码 → 报价时间（UTC）。
     public Dictionary<string, string> QuoteTimes()
     {
         using var c = _db.CreateCommand();
@@ -346,6 +362,8 @@ internal class Store : IDisposable
         return times;
     }
 
+    // 日常写入的统一入口：删除一笔（remove 为交易 id，0 表示不删）、新增交易、更新报价。
+    // 全部在一个事务里，提交前用 new Book 校验，任何一步出错整体回滚。
     public void Save(List<Trade> current, List<Trade> additions, long remove = 0,
         Dictionary<string, decimal>? prices = null,
         Dictionary<string, string>? timestamps = null)
