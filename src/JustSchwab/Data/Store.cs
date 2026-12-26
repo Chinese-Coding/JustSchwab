@@ -30,21 +30,13 @@ internal class Store : IDisposable
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
-    // 打开账本：建表和触发器，旧账本缺 added_utc 列时补上。
+    // 打开账本：建表和触发器。
     public Store(string file)
     {
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
         _db.Open();
         using var c = _db.CreateCommand();
         c.CommandText = Schema();
-        c.ExecuteNonQuery();
-        c.CommandText = "SELECT count(*) FROM pragma_table_info('trades') WHERE name='added_utc'";
-        if ((long)c.ExecuteScalar()! != 0)
-        {
-            return;
-        }
-
-        c.CommandText = "ALTER TABLE trades ADD COLUMN added_utc INTEGER";
         c.ExecuteNonQuery();
     }
 
@@ -109,9 +101,9 @@ internal class Store : IDisposable
             using var c = db.CreateCommand();
             c.CommandText = """
                             SELECT count(*) FROM pragma_table_info('trades') WHERE name IN
-                                ('id','day','action','symbol','qty','price','cents','note','source')
+                                ('id','day','action','symbol','qty','price','cents','note','source','added_utc')
                             """;
-            if ((long)c.ExecuteScalar()! != 9)
+            if ((long)c.ExecuteScalar()! != 10)
             {
                 throw new Exception("所选文件不是 JustSchwab 备份");
             }
@@ -184,7 +176,6 @@ internal class Store : IDisposable
         try
         {
             File.Copy(path, temp, true);
-            new Store(temp).Dispose(); // 在副本上补齐旧版备份缺少的表和列
             var backup = AutoBackup("恢复前");
             Execute("ATTACH DATABASE $p0 AS src", null, temp);
             try

@@ -1,6 +1,5 @@
 -- 表结构和审计触发器，作为嵌入资源编译进程序，每次打开账本时执行。
 -- 已有的表和触发器不会被覆盖：修改定义时要另写迁移（触发器可先 DROP 再 CREATE）。
--- trades.added_utc 列由 Store.cs 补加，兼容旧账本。
 
 -- 交易流水。qty、price 用文本保存以保持小数精度，cents 是净额（美分）。
 CREATE TABLE IF NOT EXISTS trades
@@ -13,7 +12,8 @@ CREATE TABLE IF NOT EXISTS trades
     price  TEXT,
     cents  INTEGER,
     note   TEXT,
-    source TEXT
+    source TEXT,
+    added_utc INTEGER
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
