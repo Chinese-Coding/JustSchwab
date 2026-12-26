@@ -17,10 +17,15 @@ namespace JustSchwab.Tests;
 
 public class TestApp : Application
 {
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        return AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    }
 
-    public override void Initialize() => Styles.Add(new FluentTheme());
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+    }
 }
 
 public class MainWindowTests
@@ -30,6 +35,7 @@ public class MainWindowTests
     private static List<Trade> Sample()
     {
         var rows = new List<Trade>();
+
         void Add(int month, string action, string symbol, decimal qty, long cents, string note = "")
         {
             rows.Add(new Trade(new DateOnly(2026, month, 5), action, symbol, qty, 0, cents, note, "CSV"));
@@ -68,13 +74,21 @@ public class MainWindowTests
                 store.Save(store.Load(), [], prices: prices);
             }
 
-            Window = new MainWindow(store, updateOnStartup: false);
+            Window = new MainWindow(store, false);
             Window.Show();
             Window.UpdateLayout();
         }
 
-        public IEnumerable<T> All<T>() => Window.GetLogicalDescendants().OfType<T>();
-        public T Find<T>(string name) where T : Control => All<T>().Single(c => c.Name == name);
+        public IEnumerable<T> All<T>()
+        {
+            return Window.GetLogicalDescendants().OfType<T>();
+        }
+
+        public T Find<T>(string name) where T : Control
+        {
+            return All<T>().Single(c => c.Name == name);
+        }
+
         public StackPanel Table => Find<StackPanel>("LedgerTable");
         public string Summary => Find<TextBlock>("ResultCount").Text!;
 
@@ -93,18 +107,26 @@ public class MainWindowTests
             Assert.True(Table.Bounds.Width > 0);
         }
 
-        public void Dispose() => Window.Close();
+        public void Dispose()
+        {
+            Window.Close();
+        }
     }
 
     [AvaloniaFact]
     public void HoldingsSortByValueAndShowShareOfPortfolio()
     {
-        using var screen = new Screen(prices: new() { ["ABC"] = 100, ["XYZ"] = 10 });
-        string[] Cells(int row) =>
-        [
-            .. ((Grid)((Border)screen.Table.Children[row]).Child!).Children
-            .Select(c => ((Border)c).Child is TextBlock text ? text.Text! : "")
-        ];
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 100, ["XYZ"] = 10 });
+
+        string[] Cells(int row)
+        {
+            return
+            [
+                .. ((Grid)((Border)screen.Table.Children[row]).Child!).Children
+                .Select(c => ((Border)c).Child is TextBlock text ? text.Text! : "")
+            ];
+        }
+
         // ABC is worth 1.05 * 100 = 105 and XYZ 2 * 10 = 20.
         Assert.Equal("105.00", Cells(1)[6]);
         Assert.Equal(0.84m.ToString("P1"), Cells(1)[7]);
@@ -120,7 +142,7 @@ public class MainWindowTests
     [AvaloniaFact]
     public void EmptyAccountOffersImportAndManualEntry()
     {
-        using var screen = new Screen(empty: true);
+        using var screen = new Screen(true);
         Assert.False(screen.Find<StackPanel>("Pager").IsVisible);
         var actions = screen.Table.GetLogicalDescendants().OfType<Button>().Select(b => b.Content);
         Assert.Contains("导入交易", actions);
@@ -138,12 +160,18 @@ public class MainWindowTests
         screen.Click(Contract);
         screen.Window.RequestedThemeVariant = ThemeVariant.Dark;
         screen.CheckRows(2);
-        Assert.Contains(screen.All<Button>(), b => b.Content is string text && text.Contains("证券 / 合约") && text.Contains(Contract));
-        double[] Columns(int index) =>
-        [
-            .. ((Grid)((Border)screen.Table.Children[index]).Child!).Children
-            .Select(c => c.Bounds.X)
-        ];
+        Assert.Contains(screen.All<Button>(),
+            b => b.Content is string text && text.Contains("证券 / 合约") && text.Contains(Contract));
+
+        double[] Columns(int index)
+        {
+            return
+            [
+                .. ((Grid)((Border)screen.Table.Children[index]).Child!).Children
+                .Select(c => c.Bounds.X)
+            ];
+        }
+
         Assert.Equal(Columns(0), Columns(1));
         screen.Click("← 返回清仓与到期");
         screen.CheckRows(1);

@@ -7,8 +7,10 @@ namespace JustSchwab.Tests;
 
 public class LedgerTests
 {
-    private static Trade Entry(string action, decimal quantity, long cents, string symbol = "EXAMPLE") =>
-        new(new DateOnly(2026, 1, 5), action, symbol, quantity, 0, cents, "", "CSV");
+    private static Trade Entry(string action, decimal quantity, long cents, string symbol = "EXAMPLE")
+    {
+        return new Trade(new DateOnly(2026, 1, 5), action, symbol, quantity, 0, cents, "", "CSV");
+    }
 
     [Fact]
     public void PartialSaleKeepsMovingAverage()

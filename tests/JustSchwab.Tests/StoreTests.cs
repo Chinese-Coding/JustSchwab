@@ -15,11 +15,11 @@ public class StoreTests
         try
         {
             File.WriteAllText(path, """
-                Date,Action,Symbol,Quantity,Price,Amount
-                02/05/2026,Cash Dividend,ABC,,,$1.00
-                01/05/2026,Buy,ABC,0.125,$20.00,-$2.50
-                01/01/2026,Wire Received,,,,$10.00
-                """);
+                                    Date,Action,Symbol,Quantity,Price,Amount
+                                    02/05/2026,Cash Dividend,ABC,,,$1.00
+                                    01/05/2026,Buy,ABC,0.125,$20.00,-$2.50
+                                    01/01/2026,Wire Received,,,,$10.00
+                                    """);
             var imported = Trade.Read(path);
             db.Save([], imported);
             var saved = db.Load();
@@ -30,7 +30,7 @@ public class StoreTests
             });
             Assert.Empty(Trade.NewRows(saved, imported.TakeLast(2)));
             var manual = saved[1] with { Source = "手记", Day = new DateOnly(2026, 3, 5) };
-            db.Save(saved, [manual], prices: new() { ["ABC"] = 35.4567m });
+            db.Save(saved, [manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
             var book = new Book(db.Load());
             Assert.Equal(0.25m, book.assets["ABC"].qty);
             Assert.Equal(6m, book.cash);
