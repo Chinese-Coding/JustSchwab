@@ -21,7 +21,7 @@ def pixel(x: float, y: float) -> tuple[int, int, int, int]:
     if not inside_round_rect(x, y, 10, 10, 246, 246, 56):
         return 0, 0, 0, 0
     t = (x + y) / 512
-    start, end = (8, 119, 111), (17, 155, 131)
+    start, end = (29, 85, 190), (52, 120, 228)
     bg = tuple(round(a + (b - a) * t) for a, b in zip(start, end))
     bars = ((64, 139, 94, 194), (107, 100, 137, 194), (150, 64, 180, 194))
     if any(inside_round_rect(x, y, *rect, 7) for rect in bars):

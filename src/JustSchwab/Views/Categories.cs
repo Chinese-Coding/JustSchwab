@@ -37,9 +37,10 @@ internal partial class MainWindow
 
             var chip = Click($"{(active ? "✓ " : "")}{kind}  {count}", () => ToggleCategory(kind));
             chip.Background = active ? Tint : Surface;
-            chip.Foreground = active ? Green : Muted;
+            chip.Foreground = active ? Link : Muted;
             chip.CornerRadius = new CornerRadius(18);
-            chip.Padding = new Thickness(12, 6);
+            chip.Padding = new Thickness(12, 5);
+            chip.FontSize = 13;
             ToolTip.SetTip(chip, kind == "全部" ? "清除类别筛选" : "可多选，再次点击取消");
             _filters.Children.Add(chip);
         }
@@ -48,7 +49,7 @@ internal partial class MainWindow
     private Control AssetLink(Position p)
     {
         var link = Click(p.code, () => OpenLedger(p.code));
-        link.Foreground = Green;
+        link.Foreground = Link;
         link.Background = Brushes.Transparent;
         link.FontWeight = FontWeight.SemiBold;
         link.Padding = new Thickness(0, 5);

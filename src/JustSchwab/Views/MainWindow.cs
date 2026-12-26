@@ -18,10 +18,9 @@ internal partial class MainWindow : Window
     private List<Trade> _rows = [];
     private Book _book = new([]);
     private Dictionary<string, decimal> _prices = new();
-    private readonly StackPanel _content = new(), _tabs = Line(), _filters = Line();
+    private readonly StackPanel _content = new(), _tabs = Line(), _filters = Line(), _selects = Line();
     private readonly UniformGrid _summary = new() { Rows = 1, Columns = 6 };
     private readonly TextBlock _countLabel = Label("", 13);
-    private readonly StackPanel _tools = Line();
     private static readonly string[] Names = ["当前持仓", "清仓与到期", "交易流水", "月度汇总"];
 
     private record Origin(int Page, string? Search, string[] Categories, Vector Offset);
@@ -83,6 +82,7 @@ internal partial class MainWindow : Window
             Content = title,
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(13, 8),
+            VerticalAlignment = VerticalAlignment.Center,
             Foreground = primary ? Brushes.White : Ink,
             Background = primary ? Accent : Surface,
             Cursor = new Cursor(StandardCursorType.Hand),
@@ -133,13 +133,13 @@ internal partial class MainWindow : Window
         MinHeight = 580;
         Title = "JustSchwab   ·   嘉信投资账本";
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://JustSchwab/Assets/justschwab-icon.png")));
-        Background = Canvas;
+        Decorate(this);
         Palette(ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
         ActualThemeVariantChanged += (_, _) => Palette(ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
-        var root = new DockPanel { Margin = new Thickness(26, 22, 26, 14) };
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
+        var root = new DockPanel { Margin = new Thickness(24, 18, 24, 12) };
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         Dock(header,
-            Line(ThemePicker(), Btn("持仓报价", () => Import(true)), Btn("导入交易", () => Import(false)),
+            Line(Btn("持仓报价", () => Import(true)), Btn("导入交易", () => Import(false)),
                 Btn("＋ 记一笔", Manual, true)), Avalonia.Controls.Dock.Right);
         var brand = Label("JustSchwab", 23);
         brand.FontWeight = FontWeight.Bold;
@@ -148,22 +148,19 @@ internal partial class MainWindow : Window
         header.Children.Add(Line(Mark(), brand, currency));
         Dock(root, header, Avalonia.Controls.Dock.Top);
         Dock(root, _summary, Avalonia.Controls.Dock.Top);
-        var toolbar = new DockPanel { Margin = new Thickness(0, 20, 0, 14) };
+        var toolbar = new DockPanel { Margin = new Thickness(0, 14, 0, 10) };
         _search.CornerRadius = _group.CornerRadius = new CornerRadius(8);
-        _tools.Children.Add(_activity);
-        _tools.Children.Add(_group);
-        _tools.Children.Add(_search);
-        Dock(toolbar, _tools, Avalonia.Controls.Dock.Right);
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        Dock(toolbar, _search, Avalonia.Controls.Dock.Right);
         _tabs.Spacing = 4;
         toolbar.Children.Add(_tabs);
         Dock(root, toolbar, Avalonia.Controls.Dock.Top);
         _countLabel.Foreground = Muted;
-        _filters.Margin = new Thickness(0, 0, 0, 12);
-        var filterBar = new DockPanel();
+        var filterBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         _back = Click("返回", ReturnToOrigin);
         _back.Name = "BackButton";
-        _back.Margin = new Thickness(0, 0, 12, 12);
-        _back.Foreground = Green;
+        _back.Margin = new Thickness(0, 0, 12, 0);
+        _back.Foreground = Link;
         ToolTip.SetTip(_back, "返回上一级  Alt + ←");
         Dock(filterBar, _back, Avalonia.Controls.Dock.Left);
         KeyDown += (_, e) =>
@@ -176,19 +173,15 @@ internal partial class MainWindow : Window
             e.Handled = true;
             ReturnToOrigin();
         };
-        Dock(filterBar, _month, Avalonia.Controls.Dock.Right);
-        _month.Margin = new Thickness(0, 0, 0, 12);
+        _selects.Children.AddRange([_activity, _group, _month]);
+        Dock(filterBar, _selects, Avalonia.Controls.Dock.Right);
         filterBar.Children.Add(_filters);
         Dock(root, filterBar, Avalonia.Controls.Dock.Top);
-        _status.Margin = new Thickness(2, 12, 0, 0);
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.Foreground = Muted;
-        _status.FontSize = 13;
         _refresh = Btn("刷新报价", UpdateQuotes);
         SetupQuotes(root, updateOnStartup ?? !File.Exists(Offline));
-        Dock(root, _status, Avalonia.Controls.Dock.Bottom);
         _pager.HorizontalAlignment = HorizontalAlignment.Center;
         _pager.Margin = new Thickness(0, 8, 0, 0);
+        _scroll.ScrollChanged += (_, _) => PinHeader();
         Dock(root, _pager, Avalonia.Controls.Dock.Bottom);
         _scroll.SizeChanged += (_, _) => SizeTable();
         _scroll.Content = _content;
@@ -221,42 +214,51 @@ internal partial class MainWindow : Window
         decimal? total = missing > 0 || _book.issues.Count > 0
             ? null
             : _book.cash + holdings.Sum(p => p.Units * _prices[p.code]);
+        var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
+        Stat("账户估值", F(total), hint: unknown);
+        Stat("累计总盈亏", F(total - _book.net), true, hint: unknown);
+        Stat("已实现交易盈亏", F(_book.real), true, false);
+        Stat("税后股息及其他", F(_book.income), true, true);
         Stat("净入金", F(_book.net));
         Stat("流水现金", F(_book.cash));
-        Stat("已实现交易盈亏", F(_book.real), false);
-        Stat("税后股息及其他", F(_book.income), true);
-        Stat("账户估值", F(total));
-        Stat("累计总盈亏", F(total - _book.net));
-        _status.Text = $"{_rows.Count} 笔交易    ·    {missing} 项缺报价    ·    本地账本    " +
-                       string.Join("   ", _book.issues.Take(3));
+        _status.Text = $"{_rows.Count} 笔交易    ·    本地账本    " + string.Join("   ", _book.issues.Take(3));
         ToolTip.SetTip(_status, _db.DataSource + "\n" + string.Join("\n", _book.issues));
         Render();
         return;
 
-        void Stat(string name, string value, bool? income = null)
+        void Stat(string name, string value, bool gain = false, bool? income = null, string hint = "")
         {
-            var box = new StackPanel { Spacing = 10, Margin = new Thickness(15, 16) };
-            var title = Label(name, 13);
+            var box = new StackPanel { Spacing = 4, Margin = new Thickness(14, 10) };
+            var title = Label(name, 12);
             title.Foreground = Muted;
-            var amount = Label(value, 21);
+            var amount = Label(value, 22);
             amount.FontWeight = FontWeight.SemiBold;
-            amount.Foreground = value.StartsWith("-") ? Loss :
-                value == "—" ? Muted :
-                _summary.Children.Count is 2 or 3 or 5 ? Green : Ink;
-            box.Children.Add(title);
-            box.Children.Add(new Viewbox
+            amount.Foreground = value == "—" ? Muted : !gain ? Ink : value.StartsWith("-") ? Loss : Green;
+            // A Viewbox only shrinks long amounts when nothing gives it unlimited width, such as a horizontal panel.
+            Control figure = new Viewbox
             {
                 Child = amount,
                 StretchDirection = StretchDirection.DownOnly,
                 HorizontalAlignment = HorizontalAlignment.Left
-            });
+            };
+            if (value == "—" && hint != "")
+            {
+                var note = Label(hint, 12);
+                note.Foreground = Muted;
+                figure = Line(figure, note);
+            }
+
+            box.Children.Add(title);
+            box.Children.Add(figure);
             Control child = box;
             if (income.HasValue)
             {
                 title.Text += "   ›";
-                title.Foreground = Green;
+                title.Foreground = Link;
                 var button = Btn(name, () => Dialog(name + "明细", Breakdown(income.Value), "关闭", cancel: false));
                 button.Content = box;
+                button.Background = Brushes.Transparent;
+                button.CornerRadius = new CornerRadius(12);
                 button.Padding = new Thickness(0);
                 button.HorizontalAlignment = HorizontalAlignment.Stretch;
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -264,7 +266,7 @@ internal partial class MainWindow : Window
                 child = button;
             }
 
-            var card = Card(child);
+            var card = Card(child, 12);
             card.Margin = new Thickness(0, 0, _summary.Children.Count == 5 ? 0 : 9, 0);
             _summary.Children.Add(card);
         }
@@ -333,17 +335,34 @@ internal partial class MainWindow : Window
         FirstPage();
     }
 
+    private const int ColumnGap = 12;
+
+    private int[] Widths()
+    {
+        return _page switch
+        {
+            0 => [200, 88, 78, 78, 78, 78, 78, 64, 78, 78, 78, 78],
+            1 => [230, 135, 135, 135, 135, 135],
+            2 => [96, 198, 110, 78, 78, 96, 220, 56],
+            _ => [157, 157, 157, 157, 157, 157]
+        };
+    }
+
     private void SizeTable()
     {
         // Keep star columns under a finite constraint even inside a horizontal scroller.
-        var minimum = _page switch
-        {
-            0 => 1178,
-            1 => 977,
-            2 => 1190,
-            _ => 1014
-        };
+        var widths = Widths();
+        var minimum = widths.Sum() + ColumnGap * (widths.Length - 1) + 36;
         _content.Width = Math.Max(minimum, _scroll.Bounds.Width - 1);
+    }
+
+    // The header stays inside the table so it scrolls sideways with its columns, and is shifted to stay on top.
+    private void PinHeader()
+    {
+        if (_rows.Count > 0 && _content.Children.Count > 0)
+        {
+            _content.Children[0].RenderTransform = new TranslateTransform(0, _scroll.Offset.Y);
+        }
     }
 
     private void Render()
@@ -361,7 +380,7 @@ internal partial class MainWindow : Window
             var k = i;
             var tab = Click(Names[i], () => Go(k));
             tab.Background = _page == i ? Tint : Brushes.Transparent;
-            tab.Foreground = _page == i ? Green : Muted;
+            tab.Foreground = _page == i ? Link : Muted;
             tab.FontWeight = _page == i ? FontWeight.Bold : FontWeight.Normal;
             _tabs.Children.Add(tab);
         }
@@ -380,7 +399,7 @@ internal partial class MainWindow : Window
                 FirstPage();
             });
             chip.Background = Tint;
-            chip.Foreground = Green;
+            chip.Foreground = Link;
             ToolTip.SetTip(chip, "移除证券筛选，保留分类和搜索");
             _filters.Children.Add(chip);
         }
@@ -391,36 +410,23 @@ internal partial class MainWindow : Window
         decimal filteredCash = 0;
         var filteredCount = 0;
 
-        if (_page < 2)
+        if (_page == 0)
         {
-            if (_page == 0)
+            Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
+                SortHeader("占比"), SortHeader("浮动盈亏"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
+            foreach (var h in Sorted(Holdings().Where(h => Match(h.Position.code))))
             {
-                Add("证券 / 合约", "持仓数量", "均价", "回本价", "成本", "报价", "市值", "浮动盈亏", "已实现", "税后分配", "总盈亏");
-            }
-            else
-            {
-                Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
-            }
-
-            foreach (var p in _book.assets.Values.Where(p => Match(p.code) && _page == 0 == (p.qty != 0))
-                         .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
-            {
+                var p = h.Position;
                 var link = AssetLink(p);
-                if (_page == 1)
-                {
-                    Add(link, p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
-                        F(p.real + p.income));
-                    continue;
-                }
-
-                decimal? price = _prices.TryGetValue(p.code, out var n) ? n : null;
-                var value = price * p.Units;
-                var quote = Btn(price?.ToString("0.####") ?? "录入", () => Quote(p.code));
+                var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code));
+                quote.FontSize = 13;
                 ToolTip.SetTip(quote,
                     _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + stamp + " UTC" : "手动填写报价");
-                quote.Padding = new Thickness(9, 5);
-                quote.Background = Tint;
-                quote.Foreground = Green;
+                quote.Padding = new Thickness(8, 3);
+                quote.Background = Brushes.Transparent;
+                quote.Foreground = h.Price == null ? Link : Ink;
+                quote.BorderBrush = Edge;
+                quote.BorderThickness = new Thickness(1);
                 Add(link, D(p.qty) + p.kind switch
                     {
                         "期权" => " 张",
@@ -428,25 +434,57 @@ internal partial class MainWindow : Window
                         _ => ""
                     },
                     (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
-                    quote, F(value), F(value - p.basis), F(p.real), F(p.income),
-                    F(value - p.basis + p.real + p.income));
+                    quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), F(p.real), F(p.income),
+                    F(h.Total));
+            }
+        }
+        else if (_page == 1)
+        {
+            Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
+            foreach (var p in _book.assets.Values.Where(p => p.qty == 0 && Match(p.code))
+                         .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
+            {
+                Add(AssetLink(p), p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
+                    F(p.real + p.income));
             }
         }
         else if (_page == 2)
         {
-            Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", "净额", "添加时间（本地）", "添加方式", "备注", "");
+            Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", "净额", "备注", "");
             var filtered = _rows.AsEnumerable().Reverse().Where(t =>
                 (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
                 && ActivityFilter.Matches(_activity.SelectedItem as string, t.Action) && Match(t.Symbol,
-                    t.Action + " " + t.Note + " " + t.Method + " " + t.Day.ToString("yyyy-MM-dd"))).ToList();
+                    t.Action + " " + ActionName(t.Action) + " " + t.Note + " " + t.Method + " " +
+                    t.Day.ToString("yyyy-MM-dd"))).ToList();
             filteredCount = filtered.Count;
             filteredCash = filtered.Sum(t => t.Cash);
             foreach (var t in PageRows(filtered))
             {
-                Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, t.Action, t.Qty == 0 ? "" : D(t.Qty),
-                    t.Price == 0 ? "" : D(t.Price), F(t.Cash),
-                    t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录", t.Method, t.Note,
-                    Btn("删除", () => Delete(t)));
+                var delete = Btn("删除", () => Delete(t));
+                delete.FontSize = 12;
+                delete.Padding = new Thickness(10, 4);
+                delete.Background = Brushes.Transparent;
+                delete.Foreground = Loss;
+                // Transparent rather than hidden, so that keyboard users can still tab to it.
+                delete.Opacity = 0;
+                delete.GotFocus += (_, _) => delete.Opacity = 1;
+                delete.LostFocus += (_, _) => delete.Opacity = 0;
+                Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, ActionName(t.Action), t.Qty == 0 ? "" : D(t.Qty),
+                    t.Price == 0 ? "" : D(t.Price), F(t.Cash), t.Note, delete);
+                var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
+                           (t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录");
+                var row = (Border)_content.Children[^1];
+                ToolTip.SetTip(row, meta);
+                foreach (var cell in ((Grid)row.Child!).Children.OfType<Border>())
+                {
+                    if (cell.Child is TextBlock value)
+                    {
+                        ToolTip.SetTip(value, value.Text + "\n\n" + meta);
+                    }
+                }
+
+                row.PointerEntered += (_, _) => delete.Opacity = 1;
+                row.PointerExited += (_, _) => delete.Opacity = 0;
             }
         }
         else
@@ -458,7 +496,9 @@ internal partial class MainWindow : Window
             {
                 var next = new Book(_rows.TakeWhile(t => t.Day <= m.Last().Day));
                 var jump = Click(m.Key + "   ›", () => OpenLedger(period: m.Key));
-                jump.Foreground = Green;
+                jump.Foreground = Link;
+                jump.Background = Brushes.Transparent;
+                jump.Padding = new Thickness(0, 5);
                 monthly.Add([
                     jump, F(next.net - last.net), F(next.real - last.real), F(next.income - last.income),
                     F(next.real + next.income - last.real - last.income), F(next.cash)
@@ -472,17 +512,23 @@ internal partial class MainWindow : Window
             }
         }
 
-        _tools.IsVisible = _page != 3;
-        _group.IsVisible = _activity.IsVisible = _month.IsVisible = _pager.IsVisible = _page == 2;
+        _search.IsVisible = _page != 3;
+        _selects.IsVisible = _group.IsVisible = _activity.IsVisible = _month.IsVisible = _pager.IsVisible = _page == 2;
         var matches = _content.Children.Count - 1;
         _countLabel.Text = _page == 2
             ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD"
             : $"{matches} 项";
+        var unpriced = _page == 0 ? Holdings().Count(h => h.Price == null) : 0;
+        if (unpriced > 0)
+        {
+            _countLabel.Text += $"    ·    {unpriced} 项缺报价，未计入占比";
+        }
+
         _filters.IsVisible = _page != 3;
         if (_rows.Count == 0)
         {
             _content.Children.Clear();
-            _filters.IsVisible = _month.IsVisible = _pager.IsVisible = _tools.IsVisible = false;
+            _filters.IsVisible = _selects.IsVisible = _month.IsVisible = _pager.IsVisible = _search.IsVisible = false;
             _content.Width = Math.Max(1, _scroll.Bounds.Width - 1);
             var welcome = new StackPanel
             {
@@ -522,7 +568,8 @@ internal partial class MainWindow : Window
         void Add(params object[] cells)
         {
             var heading = _content.Children.Count == 0;
-            var line = new Grid { ColumnSpacing = 8 };
+            var line = new Grid { ColumnSpacing = ColumnGap };
+            var widths = Widths();
             for (var i = 0; i < cells.Length; i++)
             {
                 var c = cells[i] as Control ?? Label(cells[i].ToString()!, heading ? 13 : 14);
@@ -533,15 +580,9 @@ internal partial class MainWindow : Window
                     {
                         text.Foreground = Muted;
                     }
-                    else if (text.Text!.StartsWith("-"))
+                    else if (ProfitColumn(i) && decimal.TryParse(text.Text, out var number) && number != 0)
                     {
-                        text.Foreground = Loss;
-                    }
-                    else if (((_page == 0 && i >= 7) || (_page == 1 && i >= 3) || (_page == 2 && i == 5) ||
-                              (_page == 3 && i == 4)) && decimal.TryParse(text.Text, out var number) &&
-                             number > 0)
-                    {
-                        text.Foreground = Green;
+                        text.Foreground = number > 0 ? Green : Loss;
                     }
 
                     if (!heading)
@@ -550,19 +591,8 @@ internal partial class MainWindow : Window
                     }
                 }
 
-                var w = _page switch
-                {
-                    0 => i switch
-                    {
-                        0 => 200,
-                        1 => 110,
-                        _ => 84
-                    },
-                    1 => i == 0 ? 230 : 135,
-                    2 => i switch { 0 => 96, 1 => 198, 2 => 144, 6 => 144, 7 => 90, 8 => 112, _ => 78 },
-                    _ => 157
-                };
-                if ((i >= 2 && _page != 2) || (_page == 2 && i >= 3 && i <= 5))
+                var w = widths[i];
+                if (NumberColumn(i))
                 {
                     c.HorizontalAlignment = HorizontalAlignment.Right;
                 }
@@ -576,9 +606,10 @@ internal partial class MainWindow : Window
             var row = new Border
             {
                 Child = line,
-                Padding = new Thickness(16, 6),
-                MinHeight = heading ? 42 : 54,
-                Background = heading ? Canvas : Surface,
+                Padding = new Thickness(16, 3, 20, 3),
+                MinHeight = heading ? 36 : 42,
+                ZIndex = heading ? 1 : 0,
+                Background = Surface,
                 BorderBrush = Edge,
                 BorderThickness = new Thickness(0, 0, 0, 1)
             };
@@ -589,6 +620,20 @@ internal partial class MainWindow : Window
             }
 
             _content.Children.Add(row);
+            if (heading)
+            {
+                PinHeader();
+            }
+        }
+
+        bool ProfitColumn(int i)
+        {
+            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 };
+        }
+
+        bool NumberColumn(int i)
+        {
+            return _page switch { 0 => i >= 1, 1 => i >= 3, 2 => i is >= 3 and <= 5, _ => i >= 1 };
         }
     }
 }

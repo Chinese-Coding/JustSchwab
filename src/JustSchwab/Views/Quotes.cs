@@ -14,7 +14,7 @@ internal partial class MainWindow
 
     private void SetupQuotes(DockPanel root, bool updateOnStartup)
     {
-        var auto = new CheckBox { Content = "启动时更新", IsChecked = updateOnStartup };
+        var auto = new CheckBox { Content = "启动时更新", IsChecked = updateOnStartup, FontSize = 12 };
         ToolTip.SetTip(auto, "向 Yahoo Finance 查询持仓代码，常规交易时段报价可能延迟。国债请导入或手填。");
         auto.Click += async (_, _) =>
         {
@@ -34,12 +34,23 @@ internal partial class MainWindow
                 await Message("无法保存行情偏好", ex.Message);
             }
         };
-        _quoteStatus.Foreground = Muted;
+        _refresh.FontSize = 12;
+        _refresh.Padding = new Thickness(12, 6);
+        _status.FontSize = _quoteStatus.FontSize = 12;
+        _status.Foreground = _quoteStatus.Foreground = Muted;
+        _status.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         _quoteStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         _quoteStatus.Text = "Yahoo Finance · 美元报价可能延迟，国债请手填或导入";
-        var footer = new DockPanel { Margin = new Thickness(2, 10, 0, 0) };
-        Dock(footer, Line(auto, _refresh), Avalonia.Controls.Dock.Right);
-        footer.Children.Add(_quoteStatus);
+        var footer = new DockPanel { Margin = new Thickness(2, 8, 0, 0) };
+        var controls = Line(ThemePicker(), auto, _refresh);
+        controls.Margin = new Thickness(12, 0, 0, 0);
+        Dock(footer, controls, Avalonia.Controls.Dock.Right);
+        footer.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children = { _status, _quoteStatus }
+        });
         Dock(root, footer, Avalonia.Controls.Dock.Bottom);
         Closed += (_, _) => _closed = true;
         Opened += async (_, _) =>

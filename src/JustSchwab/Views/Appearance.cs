@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Data;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 
 namespace JustSchwab.Views;
 
@@ -17,6 +20,7 @@ internal partial class MainWindow
         Tint = new(),
         Loss = new(),
         Hover = new(),
+        Link = new(),
         Accent = new();
 
     private static void Palette(bool dark)
@@ -27,15 +31,75 @@ internal partial class MainWindow
         Set(Canvas, "#F3F6FA", "#0C131F");
         Set(Surface, "#FFFFFF", "#151F2F");
         Set(Edge, "#E1E8F0", "#29394C");
-        Set(Tint, "#DEF5EF", "#143D3E");
-        Set(Hover, "#F1FAF8", "#1A3040");
+        Set(Tint, "#E3EDFD", "#1D3252");
+        Set(Hover, "#F0F5FD", "#1B283C");
+        // Green and Loss mean profit and loss only; anything clickable uses the blue family.
+        Set(Link, "#1D5BC4", "#8AB6FF");
         Set(Loss, "#B13650", "#FF8997");
-        Set(Accent, "#007767", "#087568");
+        Set(Accent, AccentLight, AccentDark);
         return;
 
         void Set(SolidColorBrush b, string light, string night)
         {
             b.Color = Color.Parse(dark ? night : light);
+        }
+    }
+
+    private const string AccentLight = "#2463D1", AccentDark = "#2F6FDB";
+
+    public static FluentTheme AppTheme()
+    {
+        return new FluentTheme
+        {
+            Palettes =
+            {
+                [ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse(AccentLight) },
+                [ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse(AccentDark) }
+            }
+        };
+    }
+
+    // Applied to the main window and every dialog so that inputs and buttons look the same everywhere.
+    private static void Decorate(Window window)
+    {
+        window.Background = Canvas;
+        var r = window.Resources;
+        foreach (var control in new[] { "TextControl", "ComboBox" })
+        {
+            r[control + "BorderBrush"] = Edge;
+            r[control + "BorderBrushPointerOver"] = Muted;
+            r[control + "Background"] = Surface;
+            r[control + "BackgroundPointerOver"] = Surface;
+        }
+
+        r["TextControlBackgroundFocused"] = Surface;
+        r["TextControlBorderBrushFocused"] = Link;
+        foreach (var part in new[] { "ExpanderHeader", "ExpanderContent" })
+        {
+            r[part + "Background"] = Surface;
+            r[part + "BorderBrush"] = Edge;
+        }
+
+        // Fluent repaints buttons grey on hover and press; keep each button's own colors instead.
+        foreach (var (state, opacity) in new[] { (":pointerover", .8), (":pressed", .65), (":disabled", .4) })
+        {
+            window.Styles.Add(new Style(x => x.OfType<Button>().Class(state).Template().OfType<ContentPresenter>())
+            {
+                Setters =
+                {
+                    Keep(ContentPresenter.BackgroundProperty, BackgroundProperty),
+                    Keep(ContentPresenter.ForegroundProperty, ForegroundProperty),
+                    Keep(ContentPresenter.BorderBrushProperty, BorderBrushProperty),
+                    new Setter(OpacityProperty, opacity)
+                }
+            });
+        }
+
+        return;
+
+        static Setter Keep(AvaloniaProperty target, AvaloniaProperty source)
+        {
+            return new Setter(target, new TemplateBinding(source));
         }
     }
 
@@ -66,6 +130,7 @@ internal partial class MainWindow
             ItemsSource = new[] { "跟随系统", "浅色模式", "深色模式" },
             SelectedIndex = Array.IndexOf(Modes, Application.Current!.RequestedThemeVariant),
             Width = 116,
+            FontSize = 12,
             CornerRadius = new CornerRadius(8),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
@@ -78,10 +143,10 @@ internal partial class MainWindow
             }
 
             var theme = Modes[picker.SelectedIndex];
-            Application.Current!.RequestedThemeVariant = theme;
+            Application.Current.RequestedThemeVariant = theme;
             try
             {
-                File.WriteAllText(ThemePath, theme.Key.ToString());
+                await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
             }
             catch (Exception e)
             {

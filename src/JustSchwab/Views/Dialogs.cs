@@ -20,6 +20,7 @@ internal partial class MainWindow
             MaxHeight = 730,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        Decorate(win);
         var box = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
         var err = Label("");
         err.Foreground = Loss;
@@ -58,7 +59,7 @@ internal partial class MainWindow
 
     private Task Delete(Trade t)
     {
-        return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {t.Action}  {t.Symbol}   {F(t.Cash)}"),
+        return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}   {F(t.Cash)}"),
             "删除", () =>
             {
                 _db.Save(_rows, [], t.Id);
@@ -231,7 +232,7 @@ internal partial class MainWindow
                 Content = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = $"{t.Day:yyyy-MM-dd}  {t.Action}  {t.Symbol}  {D(t.Qty)}   {F(t.Cash)}" +
+                    Text = $"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}  {D(t.Qty)}   {F(t.Cash)}" +
                            (match ? "  · 核对手记" : "")
                 }
             };

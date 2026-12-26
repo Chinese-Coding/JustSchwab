@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
@@ -18,6 +19,45 @@ internal partial class MainWindow
             "Service Fee" => "服务费",
             "Promotional Award" => "奖励",
             _ => "利息"
+        };
+    }
+
+    // Unknown actions keep Schwab's original wording.
+    private static string ActionName(string action)
+    {
+        return action switch
+        {
+            "Buy" => "买入",
+            "Sell" => "卖出",
+            "Buy to Cover" => "买入回补",
+            "Sell Short" => "卖空",
+            "Buy to Open" => "买入开仓",
+            "Sell to Open" => "卖出开仓",
+            "Buy to Close" => "买入平仓",
+            "Sell to Close" => "卖出平仓",
+            "Wire Received" => "入金",
+            "Wire Sent" => "出金",
+            "MoneyLink Transfer" or "MoneyLink Deposit" or "MoneyLink Withdrawal" => "银行转账",
+            "ACH Deposit" => "ACH 入金",
+            "ACH Withdrawal" => "ACH 出金",
+            "Cash Dividend" => "现金股息",
+            "Qualified Dividend" => "合格股息",
+            "Non-Qualified Div" => "非合格股息",
+            "Reinvest Dividend" => "再投资股息",
+            "Reinvest Shares" => "再投资买入",
+            "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" => "预扣税",
+            "Foreign Tax Paid" => "境外税",
+            "Long Term Cap Gain" => "长期资本利得",
+            "Short Term Cap Gain" => "短期资本利得",
+            "Credit Interest" or "Bank Interest" => "利息",
+            "Bond Interest" => "债券利息",
+            "Margin Interest" => "融资利息",
+            "Service Fee" => "服务费",
+            "Promotional Award" => "奖励",
+            "Journal" => "内部转账",
+            "Matured" => "到期兑付",
+            "Redemption" => "赎回",
+            _ => Book.Expiry(action) ? "期权到期" : action
         };
     }
 
@@ -68,7 +108,7 @@ internal partial class MainWindow
                 var lines = new StackPanel();
                 foreach (var t in group)
                 {
-                    lines.Children.Add(DetailLine($"{t.Day:yyyy-MM-dd}   {IncomeType(t)}   {t.Action}", t.Cash));
+                    lines.Children.Add(DetailLine($"{t.Day:yyyy-MM-dd}   {ActionName(t.Action)}", t.Cash));
                 }
 
                 Section(group.Key, group.Sum(t => t.Cash), lines);
@@ -83,7 +123,7 @@ internal partial class MainWindow
                 {
                     var t = c.Trade;
                     lines.Children.Add(DetailLine(
-                        $"{t.Day:yyyy-MM-dd}   {t.Action}   × {D(c.Quantity)}\n净额 {F(t.Cash)}    分摊成本 {F(c.Cost)}",
+                        $"{t.Day:yyyy-MM-dd}   {ActionName(t.Action)}   × {D(c.Quantity)}\n净额 {F(t.Cash)}    分摊成本 {F(c.Cost)}",
                         c.Gain));
                 }
 

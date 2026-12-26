@@ -55,12 +55,17 @@ public class MainWindowTests
     {
         public readonly MainWindow Window;
 
-        public Screen(bool empty = false)
+        public Screen(bool empty = false, Dictionary<string, decimal>? prices = null)
         {
             var store = new Store(":memory:");
             if (!empty)
             {
                 store.Save([], Sample());
+            }
+
+            if (prices != null)
+            {
+                store.Save(store.Load(), [], prices: prices);
             }
 
             Window = new MainWindow(store, updateOnStartup: false);
@@ -89,6 +94,27 @@ public class MainWindowTests
         }
 
         public void Dispose() => Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void HoldingsSortByValueAndShowShareOfPortfolio()
+    {
+        using var screen = new Screen(prices: new() { ["ABC"] = 100, ["XYZ"] = 10 });
+        string[] Cells(int row) =>
+        [
+            .. ((Grid)((Border)screen.Table.Children[row]).Child!).Children
+            .Select(c => ((Border)c).Child is TextBlock text ? text.Text! : "")
+        ];
+        // ABC is worth 1.05 * 100 = 105 and XYZ 2 * 10 = 20.
+        Assert.Equal("105.00", Cells(1)[6]);
+        Assert.Equal(0.84m.ToString("P1"), Cells(1)[7]);
+        Assert.Equal(0.16m.ToString("P1"), Cells(2)[7]);
+        screen.Click("市值 ↓");
+        Assert.Equal("20.00", Cells(1)[6]);
+        // Filtering keeps the share relative to the whole portfolio.
+        screen.All<TextBox>().Single().Text = "XY";
+        screen.CheckRows(1);
+        Assert.Equal(0.16m.ToString("P1"), Cells(1)[7]);
     }
 
     [AvaloniaFact]

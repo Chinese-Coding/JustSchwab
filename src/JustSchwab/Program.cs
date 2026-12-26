@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
 using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
@@ -56,7 +55,7 @@ internal class Program : Application
 
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        Styles.Add(MainWindow.AppTheme());
         RequestedThemeVariant = MainWindow.StartupTheme();
     }
 

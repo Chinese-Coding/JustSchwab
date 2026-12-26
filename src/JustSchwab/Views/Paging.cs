@@ -60,6 +60,8 @@ internal partial class MainWindow
         void Nav(string title, int target)
         {
             var button = Click(title, () => Turn(target));
+            button.FontSize = 13;
+            button.Padding = new Thickness(12, 5);
             button.IsEnabled = target >= 0 && target < pages && target != _ledgerPage;
             _pager.Children.Add(button);
         }
