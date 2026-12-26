@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform;
 using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
@@ -125,6 +126,7 @@ internal partial class MainWindow : Window
         MinWidth = 950;
         MinHeight = 580;
         Title = "JustSchwab   ·   嘉信投资账本";
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://JustSchwab/Assets/justschwab-icon.png")));
         Background = Canvas;
         Palette(ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
         ActualThemeVariantChanged += (_, _) => Palette(ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);

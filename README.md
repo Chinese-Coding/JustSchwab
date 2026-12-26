@@ -76,3 +76,9 @@ dotnet publish src/JustSchwab -c Release -p:RuntimeIdentifier=linux-x64 -o artif
 ```
 
 Linux 运行 `./artifacts/linux-x64/JustSchwab`。
+
+## GitHub Actions 下载
+
+推送到 `main` 的提交会自动测试并构建 Windows 与 Linux x64 安装包。可在 GitHub 仓库的 **Actions** 页面下载最近一次运行生成的 `JustSchwab-desktop-packages`，该构建产物保留 30 天。发布版本可推送形如 `v1.0.0` 的标签，Actions 会创建 GitHub Release，并附上 Windows ZIP 和 Linux AppImage。
+
+Windows 图标已嵌入 EXE，同时用于应用窗口。未签名程序仍可能触发 SmartScreen“Windows 已保护你的电脑”提示。图标不会影响这项提示。要让 Windows 更可靠地确认发布者，需要使用代码签名证书给 EXE 签名，证书通常需要付费购买和续期；新证书签出的程序也可能需要积累信誉。没有签名时，用户只能通过确认来源可信后选择“更多信息”并继续运行。

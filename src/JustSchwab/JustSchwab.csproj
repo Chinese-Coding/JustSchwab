@@ -13,8 +13,10 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
+    <ApplicationIcon>Assets/justschwab-icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets/justschwab-icon.png" />
     <InternalsVisibleTo Include="JustSchwab.Tests" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.*"/>
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.*"/>
