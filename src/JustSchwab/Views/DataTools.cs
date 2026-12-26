@@ -18,6 +18,7 @@ internal partial class MainWindow
         Item("从备份恢复…", RestoreBackup);
         Item("操作记录", ShowAudit);
         menu.Items.Add(new Separator());
+        Item("撤销上次导入…", UndoImport);
         Item("清空交易…", ClearTrades);
         button.Flyout = menu;
         return button;
@@ -80,6 +81,31 @@ internal partial class MainWindow
                 _db.Restore(path, _rows);
                 Reload();
             });
+    }
+
+    internal async Task UndoImport()
+    {
+        var batch = Store.LastImport(_rows);
+        if (batch.Count == 0)
+        {
+            await Message("撤销上次导入", "没有可撤销的导入");
+            return;
+        }
+
+        string? backup = null;
+        await Dialog("确认撤销导入",
+            Wrapped($"将删除 {batch[0].Added!.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss} 导入的 {batch.Count} 笔交易，" +
+                    $"交易日 {batch.Min(t => t.Day):yyyy-MM-dd} 至 {batch.Max(t => t.Day):yyyy-MM-dd}。\n" +
+                    "手动添加的交易保留。撤销前会自动备份。"),
+            "撤销导入", () =>
+            {
+                backup = _db.UndoImport(_rows);
+                Reload();
+            });
+        if (backup != null)
+        {
+            await Message("已撤销", "撤销前的账本备份在：\n" + backup);
+        }
     }
 
     internal async Task ClearTrades()

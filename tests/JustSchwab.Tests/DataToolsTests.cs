@@ -101,6 +101,41 @@ public sealed class DataToolsTests : IDisposable
     }
 
     [Fact]
+    public void UndoImportRemovesOnlyTheLatestBatch()
+    {
+        using var db = new Store(At("a.sqlite"));
+        var imported = Buy with { Source = "CSV" };
+        db.Save([], [imported]);
+        Sql("a.sqlite", "UPDATE trades SET added_utc=added_utc-60");
+        db.Save(db.Load(), [imported with { Symbol = "XYZ" }, imported with { Symbol = "DEF" }]);
+        db.Save(db.Load(), [Buy]);
+
+        var backup = db.UndoImport(db.Load());
+
+        Assert.Equal(["ABC", "ABC"], db.Load().Select(t => t.Symbol));
+        Assert.Equal(4, Store.Inspect(backup));
+        Assert.Contains(db.Audit(), e => e.Action == "撤销导入");
+        db.UndoImport(db.Load());
+        Assert.Equal("手记", Assert.Single(db.Load()).Source);
+        Assert.Throws<Exception>(() => db.UndoImport(db.Load()));
+    }
+
+    [Fact]
+    public void UndoImportIsRejectedWhenLaterTradesDependOnIt()
+    {
+        using var db = new Store(At("a.sqlite"));
+        db.Save([], [Buy with { Source = "CSV" }]);
+        db.Save(db.Load(), [Buy with { Action = "Sell", Cents = 1000 }]);
+        var before = db.Load();
+
+        var error = Assert.Throws<Exception>(() => db.UndoImport(before));
+
+        Assert.StartsWith("无法撤销", error.Message);
+        Assert.Equal(before, db.Load());
+        Assert.False(Directory.Exists(At("backups")));
+    }
+
+    [Fact]
     public void RestoreRejectsOtherFilesAndKeepsLedger()
     {
         using var db = new Store(At("a.sqlite"));
@@ -161,6 +196,15 @@ public sealed class DataToolsTests : IDisposable
         var audit = Assert.Single(window.OwnedWindows);
         Assert.Contains(audit.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text!.Contains("新增交易"));
         audit.Close(false);
+
+        store.Save(store.Load(), [Buy with { Source = "CSV" }]);
+        var reopened = new MainWindow(store, false);
+        reopened.Show();
+        _ = reopened.UndoImport();
+        var undo = Assert.Single(reopened.OwnedWindows);
+        Assert.Equal("确认撤销导入", undo.Title);
+        undo.Close(false);
+        Assert.Equal(2, store.Load().Count);
         window.Close();
     }
 }

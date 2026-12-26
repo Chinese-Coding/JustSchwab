@@ -130,6 +130,45 @@ internal class Store : IDisposable
         return backup;
     }
 
+    // 同一次导入的交易共用一个 added_utc。手动记录和没有添加时间的旧记录不算导入。
+    public static List<Trade> LastImport(List<Trade> rows)
+    {
+        var imported = rows.Where(t => t.Source != "手记" && t.Added != null).ToList();
+        var latest = imported.Max(t => t.Added);
+        return [.. imported.Where(t => t.Added == latest)];
+    }
+
+    // 删除最近一次导入的交易。返回撤销前自动备份的路径。
+    public string UndoImport(List<Trade> current)
+    {
+        var batch = LastImport(current);
+        if (batch.Count == 0)
+        {
+            throw new Exception("没有可撤销的导入");
+        }
+
+        try
+        {
+            _ = new Book(current.Except(batch).ToList());
+        }
+        catch (FormatException e)
+        {
+            throw new Exception("无法撤销：之后的交易依赖这批导入，请先处理这些交易。\n" + e.Message, e);
+        }
+
+        var backup = AutoBackup("撤销导入前");
+        using var tx = _db.BeginTransaction();
+        CheckCurrent(current, tx);
+        Record("撤销导入", $"{batch.Count} 笔，备份 {backup}", tx);
+        foreach (var t in batch)
+        {
+            Execute("DELETE FROM trades WHERE id=$p0", tx, t.Id);
+        }
+
+        tx.Commit();
+        return backup;
+    }
+
     // 用备份替换交易、报价和分类。审计记录只合并、不覆盖。
     public string Restore(string path, List<Trade> current)
     {
