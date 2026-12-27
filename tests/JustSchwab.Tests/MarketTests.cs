@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using JustSchwab.Services;
 using Xunit;
@@ -6,6 +7,17 @@ namespace JustSchwab.Tests;
 
 public class MarketTests
 {
+    [Theory]
+    [InlineData("2026-12-26T02:00:00Z", "2026-12-25")] // 冬令时，新加坡周六 10:00
+    [InlineData("2026-12-26T05:00:00Z", "2026-12-26")]
+    [InlineData("2026-07-11T03:59:00Z", "2026-07-10")] // 夏令时
+    [InlineData("2026-07-11T04:00:00Z", "2026-07-11")]
+    public void TradingDayFollowsUsEasternDate(string instant, string day)
+    {
+        var at = DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture);
+        Assert.Equal(DateOnly.Parse(day, CultureInfo.InvariantCulture), Market.EasternDate(at));
+    }
+
     [Fact]
     public void QuoteRequiresMatchingSymbolCurrencyAndFreshTimestamp()
     {

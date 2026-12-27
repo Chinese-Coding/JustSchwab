@@ -183,7 +183,7 @@ internal partial class Book
         {
             var parts = p.code.Split(' ');
             if (parts.Length >= 2 && DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var exp) &&
-                exp < DateOnly.FromDateTime(DateTime.Today))
+                exp < Market.Today())
             {
                 issues.Add(p.code + " 到期待核对");
             }

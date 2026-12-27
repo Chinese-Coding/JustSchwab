@@ -92,7 +92,7 @@ internal partial class MainWindow
     {
         var form = new StackPanel { Spacing = 10 };
         var date = Input("交易日");
-        date.Text = DateTime.Today.ToString("yyyy-MM-dd");
+        date.Text = Market.Today().ToString("yyyy-MM-dd");
         string[] options =
         [
             "Buy", "Sell", "Wire Received", "Wire Sent", "Cash Dividend", "Qualified Dividend", "NRA Tax Adj",

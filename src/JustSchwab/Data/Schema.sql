@@ -1,19 +1,21 @@
 -- 表结构和审计触发器，作为嵌入资源编译进程序，每次打开账本时执行。
 -- 已有的表和触发器不会被覆盖：修改定义时要另写迁移（触发器可先 DROP 再 CREATE）。
 
+-- 时间（added_utc、updated、at）都是 UTC 文本，格式 2026-12-26 05:37:58.925Z。
+
 -- 交易流水。qty、price 用文本保存以保持小数精度，cents 是净额（美分）。
 CREATE TABLE IF NOT EXISTS trades
 (
-    id     INTEGER PRIMARY KEY,
-    day    TEXT,
-    action TEXT,
-    symbol TEXT,
-    qty    TEXT,
-    price  TEXT,
-    cents  INTEGER,
-    note   TEXT,
-    source TEXT,
-    added_utc INTEGER
+    id        INTEGER PRIMARY KEY,
+    day       TEXT,
+    action    TEXT,
+    symbol    TEXT,
+    qty       TEXT,
+    price     TEXT,
+    cents     INTEGER,
+    note      TEXT,
+    source    TEXT,
+    added_utc TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
@@ -62,7 +64,7 @@ CREATE TRIGGER IF NOT EXISTS trade_added
     AFTER INSERT ON trades
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '新增交易', '#' || NEW.id
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '新增交易', '#' || NEW.id
     || ' ' || coalesce(NEW.day, '')
     || ' ' || coalesce(NEW.action, '')
     || ' ' || coalesce(NEW.symbol, '')
@@ -78,7 +80,7 @@ CREATE TRIGGER IF NOT EXISTS trade_changed
 UPDATE ON trades
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改交易', '#' || OLD.id
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改交易', '#' || OLD.id
     || ' ' || coalesce(OLD.day, '')
     || ' ' || coalesce(OLD.action, '')
     || ' ' || coalesce(OLD.symbol, '')
@@ -104,7 +106,7 @@ DELETE
 ON trades
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除交易', '#' || OLD.id
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除交易', '#' || OLD.id
     || ' ' || coalesce(OLD.day, '')
     || ' ' || coalesce(OLD.action, '')
     || ' ' || coalesce(OLD.symbol, '')
@@ -121,7 +123,7 @@ CREATE TRIGGER IF NOT EXISTS quote_set
     WHEN NOT EXISTS(SELECT 1 FROM quotes WHERE symbol=NEW.symbol AND price=NEW.price)
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '设置报价', coalesce(NEW.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '设置报价', coalesce(NEW.symbol, '')
     || ' ' || coalesce(NEW.price, '') || coalesce(' 原值 ' || (SELECT price FROM quotes WHERE symbol = NEW.symbol),
                                                   ''));
 END;
@@ -131,7 +133,7 @@ CREATE TRIGGER IF NOT EXISTS quote_changed
 UPDATE ON quotes
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改报价', coalesce(OLD.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改报价', coalesce(OLD.symbol, '')
     || ' ' || coalesce(OLD.price, '')
     || ' → ' || coalesce(NEW.symbol, '')
     || ' ' || coalesce(NEW.price, ''));
@@ -143,7 +145,7 @@ DELETE
 ON quotes
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除报价', coalesce(OLD.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除报价', coalesce(OLD.symbol, '')
     || ' ' || coalesce(OLD.price, ''));
 END;
 
@@ -152,7 +154,7 @@ CREATE TRIGGER IF NOT EXISTS category_set
     WHEN NOT EXISTS(SELECT 1 FROM categories WHERE symbol=NEW.symbol AND kind=NEW.kind)
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '设置分类', coalesce(NEW.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '设置分类', coalesce(NEW.symbol, '')
     || ' ' || coalesce(NEW.kind, '') || coalesce(' 原值 ' || (SELECT kind FROM categories WHERE symbol = NEW.symbol),
                                                  ''));
 END;
@@ -162,7 +164,7 @@ CREATE TRIGGER IF NOT EXISTS category_changed
 UPDATE ON categories
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '修改分类', coalesce(OLD.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改分类', coalesce(OLD.symbol, '')
     || ' ' || coalesce(OLD.kind, '')
     || ' → ' || coalesce(NEW.symbol, '')
     || ' ' || coalesce(NEW.kind, ''));
@@ -174,6 +176,6 @@ DELETE
 ON categories
 BEGIN
 INSERT INTO audit(at, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%f', 'now'), '删除分类', coalesce(OLD.symbol, '')
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除分类', coalesce(OLD.symbol, '')
     || ' ' || coalesce(OLD.kind, ''));
 END;

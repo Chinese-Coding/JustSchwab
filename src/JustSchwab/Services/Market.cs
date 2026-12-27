@@ -9,6 +9,15 @@ internal static partial class Market
 {
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(9) };
 
+    // 交易日和期权到期日按美东日期算。Windows 在 InvariantGlobalization 下只认 Windows 时区名。
+    private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById(
+        OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
+
+    internal static DateOnly EasternDate(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).DateTime);
+
+    public static DateOnly Today() => EasternDate(DateTimeOffset.UtcNow);
+
     // 把账本里的代码转成 Yahoo 的代码；返回 null 表示无法自动查询。
     public static string? Ticker(Position p)
     {
@@ -24,7 +33,7 @@ internal static partial class Market
             var parts = code.Split(' ');
             if (parts.Length != 4
                 || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
-                || expiry < DateOnly.FromDateTime(DateTime.Today)
+                || expiry < Today()
                 || !decimal.TryParse(parts[2], out var strike)
                 || !OptionRootRegex().IsMatch(parts[0]) ||
                 parts[3] is not ("P" or "C")

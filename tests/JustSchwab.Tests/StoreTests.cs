@@ -1,6 +1,7 @@
 using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace JustSchwab.Tests;
@@ -39,6 +40,39 @@ public class StoreTests
             Assert.Equal(book.income, book.distributions.Sum(t => t.Cash));
             Assert.Equal("手记", db.Load().Last().Source);
             Assert.Equal(35.4567m, db.Prices()["ABC"]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void StoredTimesAreUtcTextEndingInZ()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
+            using (var db = new Store(path))
+            {
+                db.Save([], [trade], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
+            }
+
+            using var raw = new SqliteConnection($"Data Source={path};Pooling=False");
+            raw.Open();
+            using var c = raw.CreateCommand();
+            c.CommandText = "SELECT added_utc FROM trades UNION ALL SELECT updated FROM quotes " +
+                            "UNION ALL SELECT at FROM audit";
+            using var r = c.ExecuteReader();
+            var count = 0;
+            while (r.Read())
+            {
+                Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}Z$", r.GetString(0));
+                count++;
+            }
+
+            Assert.Equal(4, count);
         }
         finally
         {

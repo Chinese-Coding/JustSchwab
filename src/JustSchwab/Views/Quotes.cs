@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using JustSchwab.Data;
 using JustSchwab.Services;
 
 namespace JustSchwab.Views;
@@ -91,7 +92,7 @@ internal partial class MainWindow
                     }
 
                     var quote = await Market.Fetch(ticker);
-                    return (Code: p.code, quote.Price, Time: quote.Time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                    return (Code: p.code, quote.Price, Time: Store.UtcText(quote.Time),
                         Error: "");
                 }
                 catch (Exception e)

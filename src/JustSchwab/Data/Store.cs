@@ -16,6 +16,10 @@ internal class Store : IDisposable
 
     public string DataSource => _db.DataSource;
 
+    // 库里统一的时间写法：UTC，末尾的 Z 表示 UTC。
+    public static string UtcText(DateTimeOffset time) =>
+        time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
     // 指定 SQLite 原生库：Windows 用随程序带的 e_sqlite3，其他系统用系统的 libsqlite3.so.0。
     static Store()
     {
@@ -38,6 +42,12 @@ internal class Store : IDisposable
         using var c = _db.CreateCommand();
         c.CommandText = Schema();
         c.ExecuteNonQuery();
+        c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
+        if (c.ExecuteScalar() is not "TEXT")
+        {
+            _db.Dispose();
+            throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
+        }
     }
 
     private static string Schema()
@@ -106,6 +116,12 @@ internal class Store : IDisposable
             if ((long)c.ExecuteScalar()! != 10)
             {
                 throw new Exception("所选文件不是 JustSchwab 备份");
+            }
+
+            c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
+            if (c.ExecuteScalar() is not "TEXT")
+            {
+                throw new Exception("所选备份是旧格式，当前版本无法恢复");
             }
 
             c.CommandText = "SELECT count(*) FROM trades";
@@ -251,7 +267,7 @@ internal class Store : IDisposable
     // 手动写一条操作记录（增删改数据本身由触发器记录）。
     private void Record(string action, string detail, SqliteTransaction? tx = null)
     {
-        Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%f','now'),$p0,$p1)", tx,
+        Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%fZ','now'),$p0,$p1)", tx,
             action, detail);
         Log.Info(action);
     }
@@ -316,7 +332,9 @@ internal class Store : IDisposable
                 r.GetString(7),
                 r.GetString(8),
                 r.GetInt64(0),
-                r.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(9)))
+                r.IsDBNull(9)
+                    ? null
+                    : DateTimeOffset.Parse(r.GetString(9), CultureInfo.InvariantCulture))
             );
         }
 
@@ -367,7 +385,7 @@ internal class Store : IDisposable
             Run("DELETE FROM trades WHERE id=$p0", remove);
         }
 
-        var added = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var added = UtcText(DateTimeOffset.UtcNow);
         foreach (var t in additions)
         {
             Run(
@@ -385,7 +403,7 @@ internal class Store : IDisposable
                 }
 
                 Run("INSERT OR REPLACE INTO quotes VALUES($p0,$p1,$p2)", s, v,
-                    timestamps?[s] ?? DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss"));
+                    timestamps?[s] ?? UtcText(DateTimeOffset.UtcNow));
             }
         }
 

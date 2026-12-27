@@ -106,7 +106,7 @@ public sealed class DataToolsTests : IDisposable
         using var db = new Store(At("a.sqlite"));
         var imported = Buy with { Source = "CSV" };
         db.Save([], [imported]);
-        Sql("a.sqlite", "UPDATE trades SET added_utc=added_utc-60");
+        Sql("a.sqlite", "UPDATE trades SET added_utc=strftime('%Y-%m-%d %H:%M:%fZ',added_utc,'-60 seconds')");
         db.Save(db.Load(), [imported with { Symbol = "XYZ" }, imported with { Symbol = "DEF" }]);
         db.Save(db.Load(), [Buy]);
 

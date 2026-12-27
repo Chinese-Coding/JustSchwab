@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -210,6 +211,13 @@ internal partial class MainWindow : Window
         Closed += (_, _) => _db.Dispose();
         Reload();
     }
+
+    // 库里的报价时间是 UTC，界面显示本机时区；无法解析时原样显示。
+    private static string LocalTime(string utc) =>
+        DateTime.TryParse(utc, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
+            ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+            : utc + " UTC";
 
     // 重新从数据库读取、重算账本，并刷新汇总卡片和表格。任何写操作之后都要调用。
     private void Reload()
@@ -439,7 +447,7 @@ internal partial class MainWindow : Window
                 var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code));
                 quote.FontSize = 13;
                 ToolTip.SetTip(quote,
-                    _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + stamp + " UTC" : "手动填写报价");
+                    _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
                 quote.Padding = new Thickness(8, 3);
                 quote.Background = Brushes.Transparent;
                 quote.Foreground = h.Price == null ? Link : Ink;
