@@ -36,6 +36,15 @@ internal partial class MainWindow : Window
     private readonly Button _back;
     private bool _navigating;
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+    // 流水页是否把再投资股息和预扣税合成一行。
+    private readonly ToggleButton _merge = new()
+    {
+        Content = "合并股息与税",
+        IsChecked = true,
+        CornerRadius = new CornerRadius(8),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     private readonly TextBox _search = new() { Watermark = "代码、操作或备注", Width = 200 };
 
     private readonly ComboBox _group = new()
@@ -138,6 +147,7 @@ internal partial class MainWindow : Window
         _countLabel.Name = "ResultCount";
         _month.Name = "MonthFilter";
         _activity.Name = "ActivityFilter";
+        _merge.Name = "MergeDividends";
         _pager.Name = "Pager";
         _scroll.Name = "TableScroll";
 
@@ -187,7 +197,7 @@ internal partial class MainWindow : Window
             e.Handled = true;
             ReturnToOrigin();
         };
-        _selects.Children.AddRange([_activity, _group, _month]);
+        _selects.Children.AddRange([_merge, _activity, _group, _month]);
         Dock(filterBar, _selects, Avalonia.Controls.Dock.Right);
         filterBar.Children.Add(_filters);
         Dock(root, filterBar, Avalonia.Controls.Dock.Top);
@@ -210,6 +220,7 @@ internal partial class MainWindow : Window
         };
         _group.SelectionChanged += (_, _) => FirstPage();
         _activity.SelectionChanged += (_, _) => FirstPage();
+        _merge.IsCheckedChanged += (_, _) => FirstPage();
         Closed += (_, _) => _db.Dispose();
         Reload();
     }
@@ -370,7 +381,7 @@ internal partial class MainWindow : Window
         {
             0 => [200, 88, 78, 78, 78, 78, 78, 64, 78, 78, 78, 78],
             1 => [230, 135, 135, 135, 135, 135],
-            2 => [96, 198, 110, 78, 78, 70, 96, 220, 56],
+            2 => [96, 198, 110, 78, 78, 92, 96, 220, 56],
             _ => [157, 157, 157, 157, 157, 157, 110]
         };
     }
@@ -487,18 +498,35 @@ internal partial class MainWindow : Window
             }
             case 2:
             {
-                Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", "手续费", "净额", "备注", "");
-                var filtered = _rows.AsEnumerable().Reverse().Where(t =>
+                var merge = _merge.IsChecked == true;
+                var feeTitle = merge ? "手续费/税费" : "手续费";
+                Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", feeTitle, "净额", "备注", "");
+                var selected = _activity.SelectedItem as string;
+                var all = _rows.AsEnumerable().Reverse().ToList();
+                // 只看扣税时不合并，否则显示的会是税后股息。
+                var lines = merge && selected != "股息扣税"
+                    ? DividendMerge.Rows(all)
+                    : all.Select(t => new[] { t }).ToList();
+                // 合并行里任意一条符合筛选，就整行保留，避免只显示税前金额。
+                var filtered = lines.Where(line => line.Any(t =>
                     (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
-                    && ActivityFilter.Matches(_activity.SelectedItem as string, t.Action) && Match(t.Symbol,
+                    && ActivityFilter.Matches(selected, t.Action) && Match(t.Symbol,
                         t.Action + " " + ActionName(t.Action) + " " + t.Note + " " + t.Method + " " +
-                        t.Day.ToString("yyyy-MM-dd"))).ToList();
-                filteredCount = filtered.Count;
-                filteredCash = filtered.Sum(t => t.Cash);
-                filteredFees = filtered.Sum(t => t.Fee ?? 0) / 100m;
-                unknownFees = filtered.Count(t => Book.Side(t.Action) != 0 && t.Fee == null);
-                foreach (var t in PageRows(filtered))
+                        t.Day.ToString("yyyy-MM-dd")))).ToList();
+                var included = filtered.SelectMany(line => line).ToList();
+                filteredCount = included.Count;
+                filteredCash = included.Sum(t => t.Cash);
+                // 合并行的税款计入这一列，支出记为正数。
+                filteredFees = included.Sum(t => t.Fee ?? 0) / 100m
+                               - filtered.Where(line => line.Length > 1).SelectMany(line => line)
+                                   .Where(t => DividendMerge.Tax(t.Action)).Sum(t => t.Cash);
+                unknownFees = included.Count(t => Book.Side(t.Action) != 0 && t.Fee == null);
+                foreach (var line in PageRows(filtered))
                 {
+                    var t = line[0];
+                    var merged = line.Length > 1;
+                    var fee = line.Sum(x => x.Fee ?? 0) / 100m
+                              - (merged ? line.Where(x => DividendMerge.Tax(x.Action)).Sum(x => x.Cash) : 0);
                     var delete = Btn("删除", () => Delete(t));
                     delete.FontSize = 12;
                     delete.Padding = new Thickness(10, 4);
@@ -510,9 +538,17 @@ internal partial class MainWindow : Window
                     delete.LostFocus += (_, _) => delete.Opacity = 0;
                     Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, ActionName(t.Action), t.Qty == 0 ? "" : D(t.Qty),
                         t.Price == 0 ? "" : D(t.Price),
-                        t.Fee is null or 0 ? "" : F(t.Fee.Value / 100m), F(t.Cash), t.Note, delete);
+                        fee == 0 ? "" : F(fee), F(line.Sum(x => x.Cash)), t.Note,
+                        // 合并行不提供删除，关闭合并后逐条删除。
+                        merged ? Label("") : delete);
                     var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
                                (t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录");
+                    if (merged)
+                    {
+                        meta = "合并记录\n" + string.Join("\n", line.Select(x => $"{ActionName(x.Action)}  {F(x.Cash)}")) +
+                               "\n关闭“合并股息与税”后可逐条删除\n\n" + meta;
+                    }
+
                     var row = (Border)_content.Children[^1];
                     ToolTip.SetTip(row, meta);
                     foreach (var cell in ((Grid)row.Child!).Children.OfType<Border>())
@@ -564,7 +600,7 @@ internal partial class MainWindow : Window
         _selects.IsVisible = _group.IsVisible = _activity.IsVisible = _month.IsVisible = _pager.IsVisible = _page == 2;
         var matches = _content.Children.Count - 1;
         _countLabel.Text = _page == 2
-            ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD    ·    手续费合计  {F(filteredFees)} USD"
+            ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD    ·    {(_merge.IsChecked == true ? "手续费/税费" : "手续费")}合计  {F(filteredFees)} USD"
             : $"{matches} 项";
         if (_page == 2 && unknownFees > 0)
         {

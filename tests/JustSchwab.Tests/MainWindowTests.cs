@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -214,6 +215,58 @@ public class MainWindowTests
         type.SelectedItem = "分红及扣税";
         screen.CheckRows(3);
         Assert.Contains("1.40", screen.Summary);
+    }
+
+    [AvaloniaFact]
+    public void ReinvestedDividendAndTaxShowAsOneRowUntilToggledOff()
+    {
+        var store = new Store(":memory:");
+        var day = new DateOnly(2026, 1, 5);
+        store.Save([], [
+            new Trade(day, "Reinvest Dividend", "ABC", 0, 0, 1000, "", "CSV"),
+            new Trade(day, "NRA Tax Adj", "ABC", 0, 0, -100, "", "CSV")
+        ]);
+        var window = new MainWindow(store, false);
+        window.Show();
+        try
+        {
+            var all = window.GetLogicalDescendants().OfType<Control>().ToList();
+            all.OfType<Button>().Single(b => Equals(b.Content, "交易流水"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var table = all.OfType<StackPanel>().Single(c => c.Name == "LedgerTable");
+            var summary = all.OfType<TextBlock>().Single(c => c.Name == "ResultCount");
+
+            string[] Cells(int row)
+            {
+                return
+                [
+                    .. ((Grid)((Border)table.Children[row]).Child!).Children
+                    .Select(c => ((Border)c).Child is TextBlock text ? text.Text! : "")
+                ];
+            }
+
+            Assert.Equal(2, table.Children.Count);
+            Assert.Equal("手续费/税费", Cells(0)[5]);
+            Assert.Equal("1.00", Cells(1)[5]);
+            Assert.Equal("9.00", Cells(1)[6]);
+            Assert.Contains("手续费/税费合计  1.00", summary.Text);
+
+            var type = all.OfType<ComboBox>().Single(c => c.Name == "ActivityFilter");
+            type.SelectedItem = "分红";
+            Assert.Equal("9.00", Cells(1)[6]);
+            type.SelectedItem = "股息扣税";
+            Assert.Equal("-1.00", Cells(1)[6]);
+            type.SelectedIndex = 0;
+
+            all.OfType<ToggleButton>().Single(c => c.Name == "MergeDividends").IsChecked = false;
+            Assert.Equal(3, table.Children.Count);
+            Assert.Equal("手续费", Cells(0)[5]);
+            Assert.Contains("净额合计  9.00", summary.Text);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

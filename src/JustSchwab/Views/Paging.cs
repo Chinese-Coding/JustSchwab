@@ -47,15 +47,15 @@ internal partial class MainWindow
         Render();
     }
 
-    // 生成翻页按钮，返回当前页的交易。
-    private IEnumerable<Trade> PageRows(List<Trade> filtered)
+    // 生成翻页按钮，返回当前页的行。
+    private IEnumerable<Trade[]> PageRows(List<Trade[]> filtered)
     {
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
         _ledgerPage = Math.Clamp(_ledgerPage, 0, pages - 1);
         _pager.Children.Clear();
         Nav("首页", 0);
         Nav("上一页", _ledgerPage - 1);
-        _pager.Children.Add(Label($"第 {_ledgerPage + 1} / {pages} 页    ·    每页 {PageSize} 笔", 13));
+        _pager.Children.Add(Label($"第 {_ledgerPage + 1} / {pages} 页    ·    每页 {PageSize} 行", 13));
         Nav("下一页", _ledgerPage + 1);
         Nav("末页", pages - 1);
         return filtered.Skip(_ledgerPage * PageSize).Take(PageSize);
