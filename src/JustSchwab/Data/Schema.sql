@@ -3,7 +3,7 @@
 
 -- 时间（added_utc、updated、at）都是 UTC 文本，格式 2026-12-26 05:37:58.925Z。
 
--- 交易流水。qty、price 用文本保存以保持小数精度，cents 是净额（美分）。
+-- 交易流水。qty、price 用文本保存以保持小数精度，cents 是净额，fee 是手续费（均为美分）。
 CREATE TABLE IF NOT EXISTS trades
 (
     id        INTEGER PRIMARY KEY,
@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS trades
     cents     INTEGER,
     note      TEXT,
     source    TEXT,
-    added_utc TEXT
+    added_utc TEXT,
+    fee       INTEGER
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
@@ -71,6 +72,7 @@ VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '新增交易', '#' || NEW.id
     || ' 数量 ' || coalesce(NEW.qty, '')
     || ' 价格 ' || coalesce(NEW.price, '')
     || ' 净额 ' || printf('%.2f', coalesce(NEW.cents, 0) / 100.0)
+    || CASE WHEN NEW.fee IS NULL THEN '' ELSE ' 手续费 ' || printf('%.2f', NEW.fee / 100.0) END
     || ' 备注 ' || coalesce(NEW.note, '')
     || ' 来源 ' || coalesce(NEW.source, ''));
 END;
@@ -87,6 +89,7 @@ VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改交易', '#' || OLD.id
     || ' 数量 ' || coalesce(OLD.qty, '')
     || ' 价格 ' || coalesce(OLD.price, '')
     || ' 净额 ' || printf('%.2f', coalesce(OLD.cents, 0) / 100.0)
+    || CASE WHEN OLD.fee IS NULL THEN '' ELSE ' 手续费 ' || printf('%.2f', OLD.fee / 100.0) END
     || ' 备注 ' || coalesce(OLD.note, '')
     || ' 来源 ' || coalesce(OLD.source, '')
     || ' → ' || '#' || NEW.id
@@ -96,6 +99,7 @@ VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改交易', '#' || OLD.id
     || ' 数量 ' || coalesce(NEW.qty, '')
     || ' 价格 ' || coalesce(NEW.price, '')
     || ' 净额 ' || printf('%.2f', coalesce(NEW.cents, 0) / 100.0)
+    || CASE WHEN NEW.fee IS NULL THEN '' ELSE ' 手续费 ' || printf('%.2f', NEW.fee / 100.0) END
     || ' 备注 ' || coalesce(NEW.note, '')
     || ' 来源 ' || coalesce(NEW.source, ''));
 END;
@@ -113,6 +117,7 @@ VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除交易', '#' || OLD.id
     || ' 数量 ' || coalesce(OLD.qty, '')
     || ' 价格 ' || coalesce(OLD.price, '')
     || ' 净额 ' || printf('%.2f', coalesce(OLD.cents, 0) / 100.0)
+    || CASE WHEN OLD.fee IS NULL THEN '' ELSE ' 手续费 ' || printf('%.2f', OLD.fee / 100.0) END
     || ' 备注 ' || coalesce(OLD.note, '')
     || ' 来源 ' || coalesce(OLD.source, ''));
 END;

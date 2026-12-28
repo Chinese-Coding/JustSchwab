@@ -113,7 +113,7 @@ internal partial class MainWindow
         var code = Input("证券或完整合约", "SCHD 或 SCHD 12/18/2026 33.00 P");
         var qty = Input("数量 / 面值");
         var price = Input("成交价", "国债按每百美元报价");
-        var fee = Input("手续费", "0");
+        var fee = Input("手续费", "可留空");
         var cash = Input("含费净额（正数）", "买卖留空自动计算");
         var note = Input("备注");
         return Dialog("记一笔", form, "保存交易", () =>
@@ -160,7 +160,8 @@ internal partial class MainWindow
             }
 
             var t = new Trade(DateOnly.ParseExact(date.Text!, "yyyy-MM-dd"), a, s, q, p, Trade.Money(v),
-                note.Text ?? "", "手记");
+                note.Text ?? "", "手记",
+                Fee: string.IsNullOrWhiteSpace(fee.Text) ? null : Trade.Money(f));
             _db.Save(_rows, [t]);
             Reload();
             Go(2);
@@ -221,7 +222,8 @@ internal partial class MainWindow
         // 过滤掉账本里已有的交易，让用户勾选确认。
         var incoming = Trade.Read(path);
         var added = Trade.NewRows(_rows, incoming);
-        if (added.Count == 0)
+        var fees = Trade.FeeUpdates(_rows, incoming);
+        if (added.Count == 0 && fees.Count == 0)
         {
             await Message("导入交易", $"读取 {incoming.Count} 笔，无新增交易");
             return;
@@ -229,6 +231,11 @@ internal partial class MainWindow
 
         var panel = new StackPanel { Spacing = 9 };
         panel.Children.Add(Label($"待添加 {added.Count} 笔    已匹配 {incoming.Count - added.Count} 笔"));
+        if (fees.Count > 0)
+        {
+            panel.Children.Add(Label($"将为 {fees.Count} 笔已有记录补填手续费"));
+        }
+
         var list = new StackPanel();
         var checks = new List<CheckBox>();
         foreach (var t in added)
@@ -254,12 +261,12 @@ internal partial class MainWindow
         await Dialog("确认导入", panel, "导入所选", () =>
         {
             var selected = added.Where((_, i) => checks[i].IsChecked == true).ToList();
-            if (selected.Count == 0)
+            if (selected.Count == 0 && fees.Count == 0)
             {
                 throw new Exception("未选中交易");
             }
 
-            _db.Save(_rows, selected);
+            _db.Save(_rows, selected, fees: fees);
             Reload();
             Go(2);
         });

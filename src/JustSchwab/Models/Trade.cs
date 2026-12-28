@@ -8,6 +8,7 @@ namespace JustSchwab.Models;
 
 // 一笔流水，对应数据库 trades 表的一行。
 // Cents 是净额（美分，用整数避免舍入误差）：收到钱为正，付出钱为负。
+// Fee 是手续费（美分），已含在 Cents 里；null 表示没有记录。
 // Source 是来源：手记 / CSV / JSON。Added 是写入账本的时间，同一批导入的值相同。
 internal partial record Trade(
     DateOnly Day,
@@ -19,7 +20,8 @@ internal partial record Trade(
     string Note,
     string Source,
     long Id = 0,
-    DateTimeOffset? Added = null)
+    DateTimeOffset? Added = null,
+    long? Fee = null)
 {
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Cents / 100m;
@@ -125,6 +127,9 @@ internal partial record Trade(
                         throw new FormatException(date + " " + action + " 缺少净额");
                     }
 
+                    // 文件没有手续费列时记为 null，有列但为空表示没有手续费。
+                    long? fee = r.TryGetValue("Fees & Comm", out var text) ? Money(Number(text)) : null;
+
                     return new Trade(
                         DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture),
                         action,
@@ -132,7 +137,8 @@ internal partial record Trade(
                         Number(r.GetValueOrDefault("Price", "")),
                         Money(Number(r["Amount"])),
                         r.GetValueOrDefault("Description", "") + " " + r["Date"],
-                        json ? "JSON" : "CSV"
+                        json ? "JSON" : "CSV",
+                        Fee: fee
                     );
                     // 先倒序再按日期稳定排序，使同一天内的交易顺序与文件中相反（嘉信文件是新的在前）。
                 }
@@ -155,6 +161,24 @@ internal partial record Trade(
             else
             {
                 result.Add(t);
+            }
+        }
+
+        return result;
+    }
+
+    // 按与 NewRows 相同的条件匹配，返回可以补填手续费的已有记录（Fee 已填入新值）。
+    public static List<Trade> FeeUpdates(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
+    {
+        var matches = existing.GroupBy(t => (t.Day, t.Action, t.Symbol, t.Qty, t.Cents))
+            .ToDictionary(g => g.Key, g => new Queue<Trade>(g));
+        var result = new List<Trade>();
+        foreach (var t in incoming)
+        {
+            if (matches.TryGetValue((t.Day, t.Action, t.Symbol, t.Qty, t.Cents), out var queue)
+                && queue.TryDequeue(out var old) && old.Fee == null && t.Fee != null)
+            {
+                result.Add(old with { Fee = t.Fee });
             }
         }
 

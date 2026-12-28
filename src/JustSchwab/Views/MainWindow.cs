@@ -19,6 +19,7 @@ namespace JustSchwab.Views;
 internal partial class MainWindow : Window
 {
     private readonly Store _db;
+
     // _rows、_book、_prices 是当前账本的内存副本，Reload() 时整体刷新。
     private List<Trade> _rows = [];
     private Book _book = new([]);
@@ -56,6 +57,7 @@ internal partial class MainWindow : Window
     };
 
     private readonly TextBlock _status = Label("");
+
     // _page：当前页（对应 Names 的下标）。_exact：只看某个证券时的代码。
     private int _page;
     private string? _exact;
@@ -368,8 +370,8 @@ internal partial class MainWindow : Window
         {
             0 => [200, 88, 78, 78, 78, 78, 78, 64, 78, 78, 78, 78],
             1 => [230, 135, 135, 135, 135, 135],
-            2 => [96, 198, 110, 78, 78, 96, 220, 56],
-            _ => [157, 157, 157, 157, 157, 157]
+            2 => [96, 198, 110, 78, 78, 70, 96, 220, 56],
+            _ => [157, 157, 157, 157, 157, 157, 110]
         };
     }
 
@@ -435,108 +437,126 @@ internal partial class MainWindow : Window
         var term = _search.Text?.Trim() ?? "";
         decimal filteredCash = 0;
         var filteredCount = 0;
+        decimal filteredFees = 0;
+        var unknownFees = 0;
 
-        if (_page == 0)
+        switch (_page)
         {
-            Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
-                SortHeader("占比"), SortHeader("浮动盈亏"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
-            foreach (var h in Sorted(Holdings().Where(h => Match(h.Position.code))))
+            case 0:
             {
-                var p = h.Position;
-                var link = AssetLink(p);
-                var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code));
-                quote.FontSize = 13;
-                ToolTip.SetTip(quote,
-                    _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
-                quote.Padding = new Thickness(8, 3);
-                quote.Background = Brushes.Transparent;
-                quote.Foreground = h.Price == null ? Link : Ink;
-                quote.BorderBrush = Edge;
-                quote.BorderThickness = new Thickness(1);
-                Add(link, D(p.qty) + p.kind switch
-                    {
-                        "期权" => " 张",
-                        "美国国债" => " 面值",
-                        _ => ""
-                    },
-                    // 均价 = 成本 ÷ 单位数；回本价再扣掉这只证券的已实现盈亏。
-                    (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
-                    quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), F(p.real), F(p.income),
-                    F(h.Total));
-            }
-        }
-        else if (_page == 1)
-        {
-            Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
-            foreach (var p in _book.assets.Values.Where(p => p.qty == 0 && Match(p.code))
-                         .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
-            {
-                Add(AssetLink(p), p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
-                    F(p.real + p.income));
-            }
-        }
-        else if (_page == 2)
-        {
-            Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", "净额", "备注", "");
-            var filtered = _rows.AsEnumerable().Reverse().Where(t =>
-                (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
-                && ActivityFilter.Matches(_activity.SelectedItem as string, t.Action) && Match(t.Symbol,
-                    t.Action + " " + ActionName(t.Action) + " " + t.Note + " " + t.Method + " " +
-                    t.Day.ToString("yyyy-MM-dd"))).ToList();
-            filteredCount = filtered.Count;
-            filteredCash = filtered.Sum(t => t.Cash);
-            foreach (var t in PageRows(filtered))
-            {
-                var delete = Btn("删除", () => Delete(t));
-                delete.FontSize = 12;
-                delete.Padding = new Thickness(10, 4);
-                delete.Background = Brushes.Transparent;
-                delete.Foreground = Loss;
-                // Transparent rather than hidden, so that keyboard users can still tab to it.
-                delete.Opacity = 0;
-                delete.GotFocus += (_, _) => delete.Opacity = 1;
-                delete.LostFocus += (_, _) => delete.Opacity = 0;
-                Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, ActionName(t.Action), t.Qty == 0 ? "" : D(t.Qty),
-                    t.Price == 0 ? "" : D(t.Price), F(t.Cash), t.Note, delete);
-                var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
-                           (t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录");
-                var row = (Border)_content.Children[^1];
-                ToolTip.SetTip(row, meta);
-                foreach (var cell in ((Grid)row.Child!).Children.OfType<Border>())
+                Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
+                    SortHeader("占比"), SortHeader("浮动盈亏"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
+                foreach (var h in Sorted(Holdings().Where(h => Match(h.Position.code))))
                 {
-                    if (cell.Child is TextBlock value)
-                    {
-                        ToolTip.SetTip(value, value.Text + "\n\n" + meta);
-                    }
+                    var p = h.Position;
+                    var link = AssetLink(p);
+                    var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code));
+                    quote.FontSize = 13;
+                    ToolTip.SetTip(quote,
+                        _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
+                    quote.Padding = new Thickness(8, 3);
+                    quote.Background = Brushes.Transparent;
+                    quote.Foreground = h.Price == null ? Link : Ink;
+                    quote.BorderBrush = Edge;
+                    quote.BorderThickness = new Thickness(1);
+                    Add(link, D(p.qty) + p.kind switch
+                        {
+                            "期权" => " 张",
+                            "美国国债" => " 面值",
+                            _ => ""
+                        },
+                        // 均价 = 成本 ÷ 单位数；回本价再扣掉这只证券的已实现盈亏。
+                        (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
+                        quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), F(p.real), F(p.income),
+                        F(h.Total));
                 }
 
-                row.PointerEntered += (_, _) => delete.Opacity = 1;
-                row.PointerExited += (_, _) => delete.Opacity = 0;
+                break;
             }
-        }
-        else
-        {
-            Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金");
-            var monthly = new List<object[]>();
-            var last = new Book([]);
-            // 每月用“截至月末的账本”减“截至上月末的账本”得到当月数字。
-            foreach (var m in _rows.GroupBy(t => t.Day.ToString("yyyy-MM")))
+            case 1:
             {
-                var next = new Book(_rows.TakeWhile(t => t.Day <= m.Last().Day));
-                var jump = Click(m.Key + "   ›", () => OpenLedger(period: m.Key));
-                jump.Foreground = Link;
-                jump.Background = Brushes.Transparent;
-                jump.Padding = new Thickness(0, 5);
-                monthly.Add([
-                    jump, F(next.net - last.net), F(next.real - last.real), F(next.income - last.income),
-                    F(next.real + next.income - last.real - last.income), F(next.cash)
-                ]);
-                last = next;
-            }
+                Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
+                foreach (var p in _book.assets.Values.Where(p => p.qty == 0 && Match(p.code))
+                             .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
+                {
+                    Add(AssetLink(p), p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
+                        F(p.real + p.income));
+                }
 
-            foreach (var m in monthly.AsEnumerable().Reverse())
+                break;
+            }
+            case 2:
             {
-                Add(m);
+                Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", "手续费", "净额", "备注", "");
+                var filtered = _rows.AsEnumerable().Reverse().Where(t =>
+                    (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
+                    && ActivityFilter.Matches(_activity.SelectedItem as string, t.Action) && Match(t.Symbol,
+                        t.Action + " " + ActionName(t.Action) + " " + t.Note + " " + t.Method + " " +
+                        t.Day.ToString("yyyy-MM-dd"))).ToList();
+                filteredCount = filtered.Count;
+                filteredCash = filtered.Sum(t => t.Cash);
+                filteredFees = filtered.Sum(t => t.Fee ?? 0) / 100m;
+                unknownFees = filtered.Count(t => Book.Side(t.Action) != 0 && t.Fee == null);
+                foreach (var t in PageRows(filtered))
+                {
+                    var delete = Btn("删除", () => Delete(t));
+                    delete.FontSize = 12;
+                    delete.Padding = new Thickness(10, 4);
+                    delete.Background = Brushes.Transparent;
+                    delete.Foreground = Loss;
+                    // Transparent rather than hidden, so that keyboard users can still tab to it.
+                    delete.Opacity = 0;
+                    delete.GotFocus += (_, _) => delete.Opacity = 1;
+                    delete.LostFocus += (_, _) => delete.Opacity = 0;
+                    Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, ActionName(t.Action), t.Qty == 0 ? "" : D(t.Qty),
+                        t.Price == 0 ? "" : D(t.Price),
+                        t.Fee is null or 0 ? "" : F(t.Fee.Value / 100m), F(t.Cash), t.Note, delete);
+                    var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
+                               (t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录");
+                    var row = (Border)_content.Children[^1];
+                    ToolTip.SetTip(row, meta);
+                    foreach (var cell in ((Grid)row.Child!).Children.OfType<Border>())
+                    {
+                        if (cell.Child is TextBlock value)
+                        {
+                            ToolTip.SetTip(value, value.Text + "\n\n" + meta);
+                        }
+                    }
+
+                    row.PointerEntered += (_, _) => delete.Opacity = 1;
+                    row.PointerExited += (_, _) => delete.Opacity = 0;
+                }
+
+                break;
+            }
+            default:
+            {
+                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金", "手续费");
+                var monthly = new List<object[]>();
+                var last = new Book([]);
+                // 每月用“截至月末的账本”减“截至上月末的账本”得到当月数字。
+                foreach (var m in _rows.GroupBy(t => t.Day.ToString("yyyy-MM")))
+                {
+                    var next = new Book(_rows.TakeWhile(t => t.Day <= m.Last().Day));
+                    var jump = Click(m.Key + "   ›", () => OpenLedger(period: m.Key));
+                    jump.Foreground = Link;
+                    jump.Background = Brushes.Transparent;
+                    jump.Padding = new Thickness(0, 5);
+                    monthly.Add([
+                        jump, F(next.net - last.net), F(next.real - last.real), F(next.income - last.income),
+                        F(next.real + next.income - last.real - last.income), F(next.cash),
+                        // 当月一笔手续费记录都没有时显示“—”，避免误读为零。
+                        m.All(t => t.Fee == null) ? "—" : F(m.Sum(t => t.Fee ?? 0) / 100m)
+                    ]);
+                    last = next;
+                }
+
+                foreach (var m in monthly.AsEnumerable().Reverse())
+                {
+                    Add(m);
+                }
+
+                break;
             }
         }
 
@@ -544,8 +564,13 @@ internal partial class MainWindow : Window
         _selects.IsVisible = _group.IsVisible = _activity.IsVisible = _month.IsVisible = _pager.IsVisible = _page == 2;
         var matches = _content.Children.Count - 1;
         _countLabel.Text = _page == 2
-            ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD"
+            ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD    ·    手续费合计  {F(filteredFees)} USD"
             : $"{matches} 项";
+        if (_page == 2 && unknownFees > 0)
+        {
+            _countLabel.Text += $"    ·    {unknownFees} 笔买卖无手续费记录";
+        }
+
         var unpriced = _page == 0 ? Holdings().Count(h => h.Price == null) : 0;
         if (unpriced > 0)
         {
@@ -664,7 +689,7 @@ internal partial class MainWindow : Window
 
         bool NumberColumn(int i)
         {
-            return _page switch { 0 => i >= 1, 1 => i >= 3, 2 => i is >= 3 and <= 5, _ => i >= 1 };
+            return _page switch { 0 => i >= 1, 1 => i >= 3, 2 => i is >= 3 and <= 6, _ => i >= 1 };
         }
     }
 }

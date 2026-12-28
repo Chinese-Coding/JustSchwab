@@ -34,20 +34,49 @@ internal class Store : IDisposable
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
-    // 打开账本：建表和触发器。
+    // 打开账本：建表和触发器，缺少手续费列的账本先备份再升级。
     public Store(string file)
     {
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
         _db.Open();
+        var upgrade = NeedsFeeColumn();
+        if (upgrade)
+        {
+            AutoBackup("升级前");
+        }
+
+        using var tx = _db.BeginTransaction();
+        if (upgrade)
+        {
+            // 交易触发器要重建，操作记录才会包含手续费。
+            Execute("""
+                    ALTER TABLE trades ADD COLUMN fee INTEGER;
+                    DROP TRIGGER IF EXISTS trade_added;
+                    DROP TRIGGER IF EXISTS trade_changed;
+                    DROP TRIGGER IF EXISTS trade_deleted;
+                    """, tx);
+        }
+
+        Execute(Schema(), tx);
+        tx.Commit();
         using var c = _db.CreateCommand();
-        c.CommandText = Schema();
-        c.ExecuteNonQuery();
         c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
         if (c.ExecuteScalar() is not "TEXT")
         {
             _db.Dispose();
             throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
         }
+    }
+
+    // 只升级当前时间格式的账本；更早的格式保持原样，由构造函数拒绝。
+    private bool NeedsFeeColumn()
+    {
+        using var c = _db.CreateCommand();
+        c.CommandText = """
+                        SELECT EXISTS(SELECT 1 FROM pragma_table_info('trades') WHERE name='added_utc' AND type='TEXT')
+                            AND NOT EXISTS(SELECT 1 FROM pragma_table_info('trades') WHERE name='fee')
+                        """;
+        return (long)c.ExecuteScalar()! == 1;
     }
 
     private static string Schema()
@@ -133,6 +162,14 @@ internal class Store : IDisposable
         }
     }
 
+    private static bool HasFee(string path)
+    {
+        using var db = Open(path, SqliteOpenMode.ReadOnly);
+        using var c = db.CreateCommand();
+        c.CommandText = "SELECT count(*) FROM pragma_table_info('trades') WHERE name='fee'";
+        return (long)c.ExecuteScalar()! == 1;
+    }
+
     // 清空交易，保留分类和报价。返回清空前自动备份的路径。
     public string Clear(List<Trade> current)
     {
@@ -188,6 +225,8 @@ internal class Store : IDisposable
     public string Restore(string path, List<Trade> current)
     {
         Inspect(path);
+        // 旧版备份没有手续费列。
+        var fee = HasFee(path) ? "fee" : "NULL";
         var temp = Path.GetTempFileName();
         try
         {
@@ -199,18 +238,18 @@ internal class Store : IDisposable
                 using var tx = _db.BeginTransaction();
                 CheckCurrent(current, tx);
                 Record("从备份恢复", $"{Path.GetFullPath(path)}，原账本备份 {backup}", tx);
-                Execute("""
-                        INSERT INTO audit(at,action,detail)
-                        SELECT at,action,detail FROM src.audit s WHERE NOT EXISTS(
-                            SELECT 1 FROM main.audit m WHERE m.at=s.at AND m.action=s.action AND m.detail=s.detail);
-                        DELETE FROM main.trades;
-                        DELETE FROM main.quotes;
-                        DELETE FROM main.categories;
-                        INSERT INTO main.trades(id,day,action,symbol,qty,price,cents,note,source,added_utc)
-                            SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc FROM src.trades;
-                        INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
-                        INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
-                        """, tx);
+                Execute($"""
+                         INSERT INTO audit(at,action,detail)
+                         SELECT at,action,detail FROM src.audit s WHERE NOT EXISTS(
+                             SELECT 1 FROM main.audit m WHERE m.at=s.at AND m.action=s.action AND m.detail=s.detail);
+                         DELETE FROM main.trades;
+                         DELETE FROM main.quotes;
+                         DELETE FROM main.categories;
+                         INSERT INTO main.trades(id,day,action,symbol,qty,price,cents,note,source,added_utc,fee)
+                             SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,{fee} FROM src.trades;
+                         INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
+                         INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
+                         """, tx);
                 _ = new Book(Load(tx));
                 tx.Commit();
             }
@@ -317,7 +356,8 @@ internal class Store : IDisposable
     {
         using var c = _db.CreateCommand();
         c.Transaction = tx;
-        c.CommandText = "SELECT * FROM trades ORDER BY day,id";
+        c.CommandText =
+            "SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,fee FROM trades ORDER BY day,id";
         using var r = c.ExecuteReader();
         var rows = new List<Trade>();
         while (r.Read())
@@ -334,7 +374,8 @@ internal class Store : IDisposable
                 r.GetInt64(0),
                 r.IsDBNull(9)
                     ? null
-                    : DateTimeOffset.Parse(r.GetString(9), CultureInfo.InvariantCulture))
+                    : DateTimeOffset.Parse(r.GetString(9), CultureInfo.InvariantCulture),
+                r.IsDBNull(10) ? null : r.GetInt64(10))
             );
         }
 
@@ -371,11 +412,11 @@ internal class Store : IDisposable
         return times;
     }
 
-    // 日常写入的统一入口：删除一笔（remove 为交易 id，0 表示不删）、新增交易、更新报价。
+    // 日常写入的统一入口：删除一笔（remove 为交易 id，0 表示不删）、新增交易、更新报价、补填手续费。
     // 全部在一个事务里，提交前用 new Book 校验，任何一步出错整体回滚。
     public void Save(List<Trade> current, List<Trade> additions, long remove = 0,
         Dictionary<string, decimal>? prices = null,
-        Dictionary<string, string>? timestamps = null)
+        Dictionary<string, string>? timestamps = null, List<Trade>? fees = null)
     {
         using var tx = _db.BeginTransaction();
         CheckCurrent(current, tx);
@@ -385,12 +426,18 @@ internal class Store : IDisposable
             Run("DELETE FROM trades WHERE id=$p0", remove);
         }
 
+        foreach (var t in fees ?? [])
+        {
+            Run("UPDATE trades SET fee=$p0 WHERE id=$p1 AND fee IS NULL", t.Fee!.Value, t.Id);
+        }
+
         var added = UtcText(DateTimeOffset.UtcNow);
         foreach (var t in additions)
         {
             Run(
-                "INSERT INTO trades(day,action,symbol,qty,price,cents,note,source,added_utc) VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8)",
-                t.Day.ToString("yyyy-MM-dd"), t.Action, t.Symbol, t.Qty, t.Price, t.Cents, t.Note, t.Source, added);
+                "INSERT INTO trades(day,action,symbol,qty,price,cents,note,source,added_utc,fee) VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8,$p9)",
+                t.Day.ToString("yyyy-MM-dd"), t.Action, t.Symbol, t.Qty, t.Price, t.Cents, t.Note, t.Source, added,
+                (object?)t.Fee ?? DBNull.Value);
         }
 
         if (prices != null)
@@ -409,7 +456,8 @@ internal class Store : IDisposable
 
         _ = new Book(Load(tx));
         tx.Commit();
-        Log.Info($"账本已保存：新增 {additions.Count}，删除 {(remove != 0 ? 1 : 0)}，报价 {prices?.Count ?? 0}");
+        Log.Info(
+            $"账本已保存：新增 {additions.Count}，删除 {(remove != 0 ? 1 : 0)}，补填手续费 {fees?.Count ?? 0}，报价 {prices?.Count ?? 0}");
         return;
 
         void Run(string sql, params object[] args)
