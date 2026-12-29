@@ -141,6 +141,25 @@ public class MainWindowTests
     }
 
     [AvaloniaFact]
+    public void HoldingsSortByFloatingReturn()
+    {
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 100, ["XYZ"] = 8 });
+
+        string Return(int row)
+        {
+            var cell = ((Grid)((Border)screen.Table.Children[row]).Child!).Children[9];
+            return ((TextBlock)((Border)cell).Child!).Text!;
+        }
+
+        // ABC: (105 - 10.50) / 10.50; XYZ: (16 - 20) / 20.
+        screen.Click("收益率");
+        Assert.Equal(9m.ToString("P1"), Return(1));
+        Assert.Equal((-.2m).ToString("P1"), Return(2));
+        screen.Click("收益率 ↓");
+        Assert.Equal((-.2m).ToString("P1"), Return(1));
+    }
+
+    [AvaloniaFact]
     public void EmptyAccountOffersImportAndManualEntry()
     {
         using var screen = new Screen(true);

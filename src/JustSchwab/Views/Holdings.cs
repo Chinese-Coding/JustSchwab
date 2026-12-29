@@ -7,10 +7,12 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
-    // 持仓页的一行。Value 市值，Share 占比，Floating 浮动盈亏，Total 总盈亏；缺报价时为 null。
+    // 持仓页的一行。Value 市值，Share 占比，Floating 浮动盈亏，Return 浮动收益率，Total 总盈亏；缺报价时为 null。
     private record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
     {
         public decimal? Floating => Value - Position.basis;
+        // 空头的成本是负数，除以绝对值，使收益率和盈亏同号。
+        public decimal? Return => Position.basis == 0 ? null : Floating / Math.Abs(Position.basis);
         public decimal? Total => Floating + Position.real + Position.income;
     }
 
@@ -46,6 +48,7 @@ internal partial class MainWindow
             "成本" => h => h.Position.basis,
             "占比" => h => h.Share,
             "浮动盈亏" => h => h.Floating,
+            "收益率" => h => h.Return,
             "已实现" => h => h.Position.real,
             "税后分配" => h => h.Position.income,
             "总盈亏" => h => h.Total,
@@ -73,7 +76,12 @@ internal partial class MainWindow
         button.Background = Brushes.Transparent;
         button.Foreground = active ? Ink : Muted;
         button.FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal;
-        ToolTip.SetTip(button, title == "占比" ? "占有报价多头持仓市值的比例，不含现金。点击排序" : "点击排序");
+        ToolTip.SetTip(button, title switch
+        {
+            "占比" => "占有报价多头持仓市值的比例，不含现金。点击排序",
+            "收益率" => "浮动盈亏 ÷ 成本（空头为开仓收入），不含已实现盈亏和分配。点击排序",
+            _ => "点击排序"
+        });
         return button;
     }
 }

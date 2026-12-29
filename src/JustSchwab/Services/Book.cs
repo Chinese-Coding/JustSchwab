@@ -15,6 +15,8 @@ internal partial class Book
 
     // 平仓明细
     public List<Closing> closings = [];
+    // 出入金，计算账户收益率用
+    public List<Trade> transfers = [];
     // 股息、利息、费用等
     public List<Trade> distributions = [];
     // 按代码索引的持仓
@@ -59,6 +61,7 @@ internal partial class Book
                 case "Wire Received" or "Wire Sent" or "MoneyLink Transfer" or "MoneyLink Deposit"
                     or "MoneyLink Withdrawal" or "ACH Deposit" or "ACH Withdrawal":
                     net += v;
+                    transfers.Add(t);
                     continue;
                 case "Credit Interest" or "Bank Interest" or "Service Fee" or "Margin Interest" or "Promotional Award":
                     distributions.Add(t);

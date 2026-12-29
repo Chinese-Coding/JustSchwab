@@ -25,7 +25,7 @@ internal partial class MainWindow : Window
     private Book _book = new([]);
     private Dictionary<string, decimal> _prices = new();
     private readonly StackPanel _content = new(), _tabs = Line(), _filters = Line(), _selects = Line();
-    private readonly UniformGrid _summary = new() { Rows = 1, Columns = 6 };
+    private readonly UniformGrid _summary = new() { Rows = 1, Columns = 7 };
     private readonly TextBlock _countLabel = Label("", 13);
     private static readonly string[] Names = ["当前持仓", "清仓与到期", "交易流水", "月度汇总"];
 
@@ -251,6 +251,12 @@ internal partial class MainWindow : Window
         var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
         Stat("账户估值", F(total), hint: unknown);
         Stat("累计总盈亏", F(total - _book.net), true, hint: unknown);
+        var today = Market.Today();
+        double? rate = total is { } value ? Returns.Annualized(_book.transfers, value, today) : null;
+        var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
+        Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
+        ToolTip.SetTip(_summary.Children[^1],
+            $"资金加权年化收益率（XIRR）：按每笔出入金的日期和当前账户估值计算。首笔出入金不满 {Returns.MinimumDays} 天时不显示。");
         Stat("已实现交易盈亏", F(_book.real), true, false);
         Stat("税后股息及其他", F(_book.income), true, true);
         Stat("净入金", F(_book.net));
@@ -301,7 +307,7 @@ internal partial class MainWindow : Window
             }
 
             var card = Card(child, 12);
-            card.Margin = new Thickness(0, 0, _summary.Children.Count == 5 ? 0 : 9, 0);
+            card.Margin = new Thickness(0, 0, _summary.Children.Count == 6 ? 0 : 9, 0);
             _summary.Children.Add(card);
         }
     }
@@ -379,7 +385,7 @@ internal partial class MainWindow : Window
     {
         return _page switch
         {
-            0 => [200, 88, 78, 78, 78, 78, 78, 64, 78, 78, 78, 78],
+            0 => [180, 80, 74, 74, 74, 74, 74, 64, 74, 70, 74, 74, 74],
             1 => [230, 135, 135, 135, 135, 135],
             2 => [96, 198, 110, 78, 78, 92, 96, 220, 56],
             _ => [157, 157, 157, 157, 157, 157, 110]
@@ -456,7 +462,8 @@ internal partial class MainWindow : Window
             case 0:
             {
                 Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
-                    SortHeader("占比"), SortHeader("浮动盈亏"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
+                    SortHeader("占比"), SortHeader("浮动盈亏"),
+                    SortHeader("收益率"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
                 foreach (var h in Sorted(Holdings().Where(h => Match(h.Position.code))))
                 {
                     var p = h.Position;
@@ -478,8 +485,8 @@ internal partial class MainWindow : Window
                         },
                         // 均价 = 成本 ÷ 单位数；回本价再扣掉这只证券的已实现盈亏。
                         (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
-                        quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), F(p.real), F(p.income),
-                        F(h.Total));
+                        quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), h.Return?.ToString("P1") ?? "—",
+                        F(p.real), F(p.income), F(h.Total));
                 }
 
                 break;
@@ -671,7 +678,7 @@ internal partial class MainWindow : Window
                     {
                         text.Foreground = Muted;
                     }
-                    else if (ProfitColumn(i) && decimal.TryParse(text.Text, out var number) && number != 0)
+                    else if (ProfitColumn(i) && decimal.TryParse(text.Text!.TrimEnd('%'), out var number) && number != 0)
                     {
                         text.Foreground = number > 0 ? Green : Loss;
                     }
