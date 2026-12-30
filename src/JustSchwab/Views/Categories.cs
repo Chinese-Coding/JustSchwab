@@ -24,7 +24,9 @@ internal partial class MainWindow
         FirstPage();
     }
 
-    // 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
+    /// <summary>
+    /// 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
+    /// </summary>
     private void CategoryChips()
     {
         var assets = _book.assets.Values.Where(p => p.qty != 0 == (_page == 0)).ToList();
@@ -48,7 +50,9 @@ internal partial class MainWindow
         }
     }
 
-    // 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
+    /// <summary>
+    /// 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
+    /// </summary>
     private Control AssetLink(Position p)
     {
         var link = Click(p.code, () => OpenLedger(p.code));
@@ -82,6 +86,7 @@ internal partial class MainWindow
                 }
                 catch (Exception ex)
                 {
+                    Services.Log.Error("无法保存分类：" + p.code, ex);
                     await Message("无法保存分类", ex.Message);
                 }
             };

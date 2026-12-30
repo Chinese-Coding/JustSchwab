@@ -1,0 +1,64 @@
+using JustSchwab.Data;
+using JustSchwab.Models;
+
+namespace JustSchwab.Services;
+
+/// <summary>
+/// 一个代码的报价查询结果。
+/// </summary>
+/// <param name="Code">账本里的代码。</param>
+/// <param name="Price">报价；查询失败时为 0。</param>
+/// <param name="Time">报价时间（库里的 UTC 写法）。</param>
+/// <param name="Error">失败原因；成功时为空。</param>
+internal record QuoteResult(string Code, decimal Price, string Time, string Error);
+
+/// <summary>
+/// 批量查询持仓报价，不涉及界面。
+/// </summary>
+internal static class QuoteUpdate
+{
+    /// <summary>同时查询的代码数。Yahoo 没有公开限额，取小值避免被限流。</summary>
+    private const int MaxParallel = 3;
+
+    /// <summary>
+    /// 并发查询报价，单个代码失败不影响其他代码。
+    /// </summary>
+    /// <param name="holdings">要查询的持仓。</param>
+    /// <returns>每个持仓一个结果。</returns>
+    public static async Task<QuoteResult[]> FetchAll(IReadOnlyList<Position> holdings)
+    {
+        using var limit = new SemaphoreSlim(MaxParallel);
+        return await Task.WhenAll(holdings.Select(position => FetchOne(position, limit)));
+    }
+
+    /// <summary>
+    /// 查询一个持仓的报价。
+    /// </summary>
+    /// <param name="position">持仓。</param>
+    /// <param name="limit">控制并发数。</param>
+    /// <returns>查询结果。</returns>
+    private static async Task<QuoteResult> FetchOne(Position position, SemaphoreSlim limit)
+    {
+        await limit.WaitAsync();
+        try
+        {
+            var ticker = Market.Ticker(position.kind, position.code);
+            if (ticker == null)
+            {
+                return new QuoteResult(position.code, 0m, "", "需手填或导入");
+            }
+
+            var quote = await Market.Fetch(ticker);
+            return new QuoteResult(position.code, quote.Price, Store.UtcText(quote.Time), "");
+        }
+        catch (Exception e)
+        {
+            Log.Error("报价查询失败：" + position.code, e);
+            return new QuoteResult(position.code, 0m, "", e.Message);
+        }
+        finally
+        {
+            limit.Release();
+        }
+    }
+}

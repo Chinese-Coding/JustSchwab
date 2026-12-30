@@ -9,7 +9,9 @@ namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
-    // 收入明细里的分类名称。
+    /// <summary>
+    /// 收入明细里的分类名称。
+    /// </summary>
     private static string IncomeType(Trade t)
     {
         return t.Action switch
@@ -23,7 +25,9 @@ internal partial class MainWindow
         };
     }
 
-    // Unknown actions keep Schwab's original wording.
+    /// <summary>
+    /// Unknown actions keep Schwab's original wording.
+    /// </summary>
     private static string ActionName(string action)
     {
         return action switch
@@ -62,7 +66,9 @@ internal partial class MainWindow
         };
     }
 
-    // 明细中的一行：左边说明，右边金额。
+    /// <summary>
+    /// 明细中的一行：左边说明，右边金额。
+    /// </summary>
     private static Control DetailLine(string text, decimal value, bool bold = false)
     {
         var line = new DockPanel { Margin = new Thickness(0, 4) };
@@ -81,7 +87,9 @@ internal partial class MainWindow
         return line;
     }
 
-    // 点击汇总卡片后弹窗的内容。income=true 显示股息及其他，false 显示已实现交易盈亏。
+    /// <summary>
+    /// 点击汇总卡片后弹窗的内容。income=true 显示股息及其他，false 显示已实现交易盈亏。
+    /// </summary>
     private StackPanel Breakdown(bool income)
     {
         var body = new StackPanel { Spacing = 10 };

@@ -3,11 +3,15 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
-// 核算核心：把全部流水按日期顺序过一遍，算出持仓、成本、已实现盈亏和收入。
-// 结果不落库，账本一变就重新计算。构造函数也被用作校验：流水自相矛盾时抛 FormatException。
+/// <summary>
+/// 核算核心：把全部流水按日期顺序过一遍，算出持仓、成本、已实现盈亏和收入。
+/// 结果不落库，账本一变就重新计算。构造函数也被用作校验：流水自相矛盾时抛 FormatException。
+/// </summary>
 internal partial class Book
 {
-    // 一次平仓：对应的交易、平掉的数量和分摊到的成本。
+    /// <summary>
+    /// 一次平仓：对应的交易、平掉的数量和分摊到的成本。
+    /// </summary>
     public record Closing(Trade Trade, decimal Quantity, decimal Cost)
     {
         public decimal Gain => Trade.Cash - Cost;
@@ -26,12 +30,28 @@ internal partial class Book
     // 流水现金, 净入金, 已实现盈亏, 股息及其他
     public decimal cash, net, real, income;
 
+    /// <summary>
+    /// 取仍有数量的持仓。
+    /// </summary>
+    /// <returns>持仓列表。</returns>
+    public List<Position> OpenPositions() => [.. assets.Values.Where(p => p.qty != 0)];
+
+    /// <summary>
+    /// 是否为股息的预扣税或境外税。
+    /// </summary>
+    /// <param name="a">嘉信操作名。</param>
+    /// <returns>是税款时为 true。</returns>
+    public static bool DividendTax(string a) =>
+        a is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
+
     public static bool Expiry(string a)
     {
         return a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
     }
 
-    // 操作对持仓的影响：1 买入开多，-1 卖出开空，2 卖出平多，-2 买入平空，0 不影响持仓。
+    /// <summary>
+    /// 操作对持仓的影响：1 买入开多，-1 卖出开空，2 卖出平多，-2 买入平空，0 不影响持仓。
+    /// </summary>
     public static int Side(string a)
     {
         return a switch
@@ -44,7 +64,9 @@ internal partial class Book
         };
     }
 
-    // asOf 是账本截止日，判断期权是否过期时用它；默认是今天。
+    /// <summary>
+    /// asOf 是账本截止日，判断期权是否过期时用它；默认是今天。
+    /// </summary>
     public Book(IEnumerable<Trade> rows, DateOnly? asOf = null)
     {
         // 内部转账成对出现，按（日期, 代码）累加数量，正常情况下应抵消为 0。
@@ -77,8 +99,7 @@ internal partial class Book
             }
 
             var div = a is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div"
-                or "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid" or "Long Term Cap Gain"
-                or "Short Term Cap Gain" or "Bond Interest";
+                or "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest" || DividendTax(a);
             var side = Side(a);
             var label = $"{t.Day:yyyy-MM-dd} {s} {a}";
             // 不认识的操作只影响现金，并记一条提示。

@@ -9,7 +9,9 @@ internal partial class MainWindow
 {
     private static readonly FilePickerFileType BackupType = new("JustSchwab 备份") { Patterns = ["*.sqlite"] };
 
-    // 右上角“数据”菜单：备份、恢复、操作记录、撤销导入、清空。实际的数据操作在 Store 里。
+    /// <summary>
+    /// 右上角“数据”菜单：备份、恢复、操作记录、撤销导入、清空。实际的数据操作在 Store 里。
+    /// </summary>
     private Button DataMenu()
     {
         var button = Btn("数据 ▾", () => Task.CompletedTask);
@@ -84,7 +86,9 @@ internal partial class MainWindow
             });
     }
 
-    // 确认后撤销最近一次导入，并告知备份位置。
+    /// <summary>
+    /// 确认后撤销最近一次导入，并告知备份位置。
+    /// </summary>
     internal async Task UndoImport()
     {
         var batch = Store.LastImport(_rows);
@@ -110,7 +114,9 @@ internal partial class MainWindow
         }
     }
 
-    // 确认后清空全部交易。
+    /// <summary>
+    /// 确认后清空全部交易。
+    /// </summary>
     internal async Task ClearTrades()
     {
         if (_rows.Count == 0)
@@ -135,7 +141,9 @@ internal partial class MainWindow
         }
     }
 
-    // 显示操作记录。
+    /// <summary>
+    /// 显示操作记录。
+    /// </summary>
     internal Task ShowAudit()
     {
         var list = new StackPanel { Spacing = 8 };

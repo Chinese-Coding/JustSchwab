@@ -1,39 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
 internal partial class MainWindow
 {
-    // 持仓页的一行。Value 市值，Share 占比，Floating 浮动盈亏，Return 浮动收益率，Total 总盈亏；缺报价时为 null。
-    private record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
-    {
-        public decimal? Floating => Value - Position.basis;
-        // 空头的成本是负数，除以绝对值，使收益率和盈亏同号。
-        public decimal? Return => Position.basis == 0 ? null : Floating / Math.Abs(Position.basis);
-        public decimal? Total => Floating + Position.real + Position.income;
-    }
-
     private string _sort = "市值";
     private bool _ascending;
 
-    // 计算每个持仓的市值和占比。
-    // Shares are measured against all long positions, so category filters and search do not change them.
-    // Short positions and positions without a quote have no share.
-    private List<HoldingRow> Holdings()
-    {
-        var priced = _book.assets.Values.Where(p => p.qty != 0).Select(p =>
-        {
-            decimal? price = _prices.TryGetValue(p.code, out var n) ? n : null;
-            return new HoldingRow(p, price, price * p.Units, null);
-        }).ToList();
-        var total = priced.Sum(h => h.Value > 0 ? h.Value.Value : 0);
-        return priced.Select(h => h with { Share = h.Value > 0 ? h.Value / total : null }).ToList();
-    }
-
-    // 按当前选中的列排序。
+    /// <summary>
+    /// 按当前选中的列排序。
+    /// </summary>
     private IEnumerable<HoldingRow> Sorted(IEnumerable<HoldingRow> holdings)
     {
         if (_sort == "证券 / 合约")
@@ -60,7 +39,9 @@ internal partial class MainWindow
             .ThenBy(h => h.Position.code, StringComparer.Ordinal);
     }
 
-    // 可点击排序的表头：再点一次反向。
+    /// <summary>
+    /// 可点击排序的表头：再点一次反向。
+    /// </summary>
     private Button SortHeader(string title)
     {
         var active = _sort == title;

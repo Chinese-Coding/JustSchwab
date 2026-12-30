@@ -2,10 +2,14 @@ using JustSchwab.Services;
 
 namespace JustSchwab.ViewModels;
 
-// 交易流水页的“交易类型”下拉筛选。
+/// <summary>
+/// 交易流水页的“交易类型”下拉筛选。
+/// </summary>
 internal static class ActivityFilter
 {
-    // 先把嘉信的原始操作名归到中文大类，再和下拉框选中项比较。
+    /// <summary>
+    /// 先把嘉信的原始操作名归到中文大类，再和下拉框选中项比较。
+    /// </summary>
     public static bool Matches(string? selected, string action)
     {
         var kind = action switch

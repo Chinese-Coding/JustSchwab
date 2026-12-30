@@ -7,13 +7,17 @@ using JustSchwab.Views;
 
 namespace JustSchwab;
 
-// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
+/// <summary>
+/// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
+/// </summary>
 internal class Program : Application
 {
     public static readonly string Root = DataDirectory();
 
-    // 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
-    // 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
+    /// <summary>
+    /// 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
+    /// 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
+    /// </summary>
     private static string DataDirectory()
     {
         if (!OperatingSystem.IsWindows())

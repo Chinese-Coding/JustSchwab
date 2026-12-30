@@ -1,17 +1,22 @@
 using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.ViewModels;
 
-// 交易流水页把再投资股息和它的预扣税显示成一行。只影响显示，账本里仍是多条记录。
+/// <summary>
+/// 交易流水页把再投资股息和它的预扣税显示成一行。只影响显示，账本里仍是多条记录。
+/// </summary>
 internal static class DividendMerge
 {
     public static bool Tax(string action)
     {
-        return action is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
+        return Book.DividendTax(action);
     }
 
-    // 每个元素是流水表的一行。合并行里股息排在前面，位置取第一条股息原来的位置。
-    // 同一天同一代码还有其他类型的股息时，分不清税属于哪一笔，保持原样。
+    /// <summary>
+    /// 每个元素是流水表的一行。合并行里股息排在前面，位置取第一条股息原来的位置。
+    /// 同一天同一代码还有其他类型的股息时，分不清税属于哪一笔，保持原样。
+    /// </summary>
     public static List<Trade[]> Rows(IReadOnlyList<Trade> trades)
     {
         var groups = trades

@@ -1,0 +1,77 @@
+using JustSchwab.Models;
+using JustSchwab.ViewModels;
+
+namespace JustSchwab.Services;
+
+/// <summary>
+/// 交易流水页筛选后的行和合计。
+/// </summary>
+/// <param name="Lines">通过筛选的行；合并行包含多笔交易。</param>
+/// <param name="Count">行里的交易笔数。</param>
+/// <param name="Cash">净额合计。</param>
+/// <param name="Fees">手续费合计，合并行的税款也计入。</param>
+/// <param name="UnknownFees">没有手续费记录的买卖笔数。</param>
+internal record LedgerSummary(List<Trade[]> Lines, int Count, decimal Cash, decimal Fees, int UnknownFees);
+
+/// <summary>
+/// 计算交易流水页的数字。
+/// </summary>
+internal static class LedgerReport
+{
+    /// <summary>
+    /// 一行的手续费。合并行同时把预扣税计入，支出记为正数。
+    /// </summary>
+    /// <param name="line">一行里的交易。</param>
+    /// <returns>手续费（美元）。</returns>
+    public static decimal Fee(IReadOnlyList<Trade> line)
+    {
+        var fee = 0m;
+        foreach (var trade in line)
+        {
+            fee += Trade.Dollars(trade.Fee ?? 0);
+            if (line.Count > 1 && DividendMerge.Tax(trade.Action))
+            {
+                fee -= trade.Cash;
+            }
+        }
+
+        return fee;
+    }
+
+    /// <summary>
+    /// 筛选并合计。合并行里任意一条符合条件就整行保留，避免只显示税前金额。
+    /// </summary>
+    /// <param name="lines">全部行。</param>
+    /// <param name="matches">单笔交易是否符合筛选条件。</param>
+    /// <returns>筛选结果和合计。</returns>
+    public static LedgerSummary Filter(IReadOnlyList<Trade[]> lines, Func<Trade, bool> matches)
+    {
+        var filtered = new List<Trade[]>();
+        var count = 0;
+        var cash = 0m;
+        var fees = 0m;
+        var unknownFees = 0;
+        foreach (var line in lines)
+        {
+            if (!line.Any(matches))
+            {
+                continue;
+            }
+
+            filtered.Add(line);
+            fees += Fee(line);
+            foreach (var trade in line)
+            {
+                count++;
+                cash += trade.Cash;
+                // 只有买卖应当带手续费，股息、出入金等没有记录是正常的。
+                if (Book.Side(trade.Action) != 0 && trade.Fee == null)
+                {
+                    unknownFees++;
+                }
+            }
+        }
+
+        return new LedgerSummary(filtered, count, cash, fees, unknownFees);
+    }
+}

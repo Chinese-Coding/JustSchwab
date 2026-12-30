@@ -6,7 +6,9 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
-// 月度汇总页：按月和自然年列出收支、期末估值和收益率，以及补齐、录入历史价格。
+/// <summary>
+/// 月度汇总页：按月和自然年列出收支、期末估值和收益率，以及补齐、录入历史价格。
+/// </summary>
 internal partial class MainWindow
 {
     /// <summary>Massive 免费套餐每分钟 5 次请求。</summary>
@@ -133,11 +135,17 @@ internal partial class MainWindow
         return Dialog($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
         {
             // 只写改动过的项，避免把查询来的价格标成手记。
-            var changes = inputs
-                .Select(x => (x.Code, month.End,
-                    Price: string.IsNullOrWhiteSpace(x.Box.Text) ? (decimal?)null : Trade.Number(x.Box.Text)))
-                .Where(x => x.Price != PriceAt(month)(x.Code))
-                .ToList();
+            var changes = new List<(string, DateOnly, decimal?)>();
+            var savedPrice = PriceAt(month);
+            foreach (var (code, box) in inputs)
+            {
+                decimal? price = string.IsNullOrWhiteSpace(box.Text) ? null : Trade.Number(box.Text);
+                if (price != savedPrice(code))
+                {
+                    changes.Add((code, month.End, price));
+                }
+            }
+
             _db.SaveCloses(changes, "手记");
             Reload();
         });

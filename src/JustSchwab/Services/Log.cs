@@ -4,8 +4,10 @@ using Serilog.Core;
 
 namespace JustSchwab.Services;
 
-// 诊断日志：每天一个文件，超过 5 MB 另起新文件，只保留最近 30 天。
-// 未调用 Start 时不写任何内容，测试不会碰到真实数据目录。
+/// <summary>
+/// 诊断日志：每天一个文件，超过 5 MB 另起新文件，只保留最近 30 天。
+/// 未调用 Start 时不写任何内容，测试不会碰到真实数据目录。
+/// </summary>
 internal static class Log
 {
     private static Logger? _logger;
@@ -15,7 +17,9 @@ internal static class Log
         _logger = Create(Path.Combine(root, "logs"));
     }
 
-    // 写日志失败由 Serilog 内部处理，不会影响记账。
+    /// <summary>
+    /// 写日志失败由 Serilog 内部处理，不会影响记账。
+    /// </summary>
     public static Logger Create(string folder)
     {
         return new LoggerConfiguration()

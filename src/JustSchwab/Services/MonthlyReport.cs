@@ -98,7 +98,7 @@ internal static class MonthlyReport
             ? Returns.Period(after.transfers, startValue, value, opening.End, end)
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
-        decimal? fees = trades.All(t => t.Fee == null) ? null : trades.Sum(t => t.Fee ?? 0) / 100m;
+        decimal? fees = trades.All(t => t.Fee == null) ? null : Trade.Dollars(trades.Sum(t => t.Fee ?? 0));
         return new ReportRow(
             month, isYear, after.net - before.net, after.real - before.real,
             after.income - before.income, after.cash, fees, endValue, rate

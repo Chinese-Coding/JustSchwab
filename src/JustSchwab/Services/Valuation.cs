@@ -13,7 +13,7 @@ internal record MonthBook(DateOnly End, Book Book, bool Current)
     /// <summary>
     /// 月末仍有数量的持仓。
     /// </summary>
-    public List<Position> Holdings => [.. Book.assets.Values.Where(p => p.qty != 0)];
+    public List<Position> Holdings => Book.OpenPositions();
 
     /// <summary>
     /// 缺价格的持仓。
@@ -49,7 +49,7 @@ internal static class Valuation
         }
 
         var total = book.cash;
-        foreach (var position in book.assets.Values.Where(position => position.qty != 0))
+        foreach (var position in book.OpenPositions())
         {
             if (price(position.code) is not { } unitPrice)
             {
@@ -63,6 +63,14 @@ internal static class Valuation
     }
 
     /// <summary>
+    /// 从一份报价表取价的函数。
+    /// </summary>
+    /// <param name="quotes">代码到报价。</param>
+    /// <returns>查不到返回 null 的取价函数。</returns>
+    public static Func<string, decimal?> PriceFrom(IReadOnlyDictionary<string, decimal> quotes) =>
+        code => quotes.TryGetValue(code, out var quote) ? quote : null;
+
+    /// <summary>
     /// 某个月末的取价函数：本月用当前报价，过去的月份用历史收盘价。
     /// </summary>
     /// <param name="month">要估值的月份。</param>
@@ -73,15 +81,15 @@ internal static class Valuation
         MonthBook month,
         IReadOnlyDictionary<string, decimal> quotes,
         IReadOnlyDictionary<(string, DateOnly), decimal> closes
-    ) => code =>
+    )
     {
         if (month.Current)
         {
-            return quotes.TryGetValue(code, out var quote) ? quote : null;
+            return PriceFrom(quotes);
         }
 
-        return closes.TryGetValue((code, month.End), out var close) ? close : null;
-    };
+        return code => closes.TryGetValue((code, month.End), out var close) ? close : null;
+    }
 
     /// <summary>
     /// 返回这个月的最后一天的日期. 实际上就是这一天的, 年, 月, 和这个月的天数, 拼接起来得到的
@@ -103,9 +111,9 @@ internal static class Valuation
             return months;
         }
 
-        // 获取
+        // 账本可能录了未来日期的交易，月份要覆盖到它。
         var last = MonthEnd(rows[^1].Day > today ? rows[^1].Day : today);
-        // 获取交易列表里面的一天所在月份的最后一天, 把数据添加到 moths 之后, 再跳转到下个月的最后一天.
+        // 从第一笔交易的月末开始, 把数据添加到 months 之后, 再跳转到下个月的最后一天.
         for (var end = MonthEnd(rows[0].Day); end <= last; end = MonthEnd(end.AddDays(1)))
         {
             var current = end >= today;

@@ -11,7 +11,9 @@ internal partial class MainWindow
     private readonly ComboBox _month = new() { Width = 132, CornerRadius = new CornerRadius(8) };
     private readonly StackPanel _pager = Line();
 
-    // 筛选条件变化后回到第一页并重画。
+    /// <summary>
+    /// 筛选条件变化后回到第一页并重画。
+    /// </summary>
     private void FirstPage()
     {
         if (_navigating)
@@ -24,7 +26,9 @@ internal partial class MainWindow
         Render();
     }
 
-    // 根据现有交易刷新月份下拉框，尽量保留原来的选择。
+    /// <summary>
+    /// 根据现有交易刷新月份下拉框，尽量保留原来的选择。
+    /// </summary>
     private void PopulateMonths()
     {
         var selected = _month.SelectedItem as string;
@@ -47,7 +51,9 @@ internal partial class MainWindow
         Render();
     }
 
-    // 生成翻页按钮，返回当前页的行。
+    /// <summary>
+    /// 生成翻页按钮，返回当前页的行。
+    /// </summary>
     private IEnumerable<Trade[]> PageRows(List<Trade[]> filtered)
     {
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);

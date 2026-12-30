@@ -23,7 +23,9 @@ internal partial class MainWindow
         Link = new(),
         Accent = new();
 
-    // 按浅色/深色设置各画刷的颜色。
+    /// <summary>
+    /// 按浅色/深色设置各画刷的颜色。
+    /// </summary>
     private static void Palette(bool dark)
     {
         Set(Ink, "#14263B", "#EDF3FC");
@@ -48,7 +50,9 @@ internal partial class MainWindow
 
     private const string AccentLight = "#2463D1", AccentDark = "#2F6FDB";
 
-    // Fluent 主题，只改强调色。
+    /// <summary>
+    /// Fluent 主题，只改强调色。
+    /// </summary>
     public static FluentTheme AppTheme()
     {
         return new FluentTheme
@@ -61,7 +65,9 @@ internal partial class MainWindow
         };
     }
 
-    // Applied to the main window and every dialog so that inputs and buttons look the same everywhere.
+    /// <summary>
+    /// Applied to the main window and every dialog so that inputs and buttons look the same everywhere.
+    /// </summary>
     private static void Decorate(Window window)
     {
         window.Background = Canvas;
@@ -108,7 +114,9 @@ internal partial class MainWindow
     private static readonly string ThemePath = Path.Combine(Program.Root, "appearance.txt");
     private static readonly ThemeVariant[] Modes = [ThemeVariant.Default, ThemeVariant.Light, ThemeVariant.Dark];
 
-    // 读取上次保存的外观选择，读不到就跟随系统。
+    /// <summary>
+    /// 读取上次保存的外观选择，读不到就跟随系统。
+    /// </summary>
     public static ThemeVariant StartupTheme()
     {
         try
@@ -126,7 +134,9 @@ internal partial class MainWindow
         }
     }
 
-    // 底部的外观下拉框，选择后立即生效并保存。
+    /// <summary>
+    /// 底部的外观下拉框，选择后立即生效并保存。
+    /// </summary>
     private ComboBox ThemePicker()
     {
         var picker = new ComboBox
@@ -160,7 +170,9 @@ internal partial class MainWindow
         return picker;
     }
 
-    // 圆角卡片容器。
+    /// <summary>
+    /// 圆角卡片容器。
+    /// </summary>
     private static Border Card(Control child, double radius = 14)
     {
         return new Border
@@ -174,7 +186,9 @@ internal partial class MainWindow
         };
     }
 
-    // 标题栏左侧的三根柱子图标。
+    /// <summary>
+    /// 标题栏左侧的三根柱子图标。
+    /// </summary>
     private static Control Mark()
     {
         var bars = Line();

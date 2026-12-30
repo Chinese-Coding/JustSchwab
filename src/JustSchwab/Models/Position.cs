@@ -2,7 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace JustSchwab.Models;
 
-// 单个证券或期权合约的持仓状态，由 Book 逐笔累计得出，不直接存数据库。
+/// <summary>
+/// 单个证券或期权合约的持仓状态，由 Book 逐笔累计得出，不直接存数据库。
+/// </summary>
 internal partial class Position(string code)
 {
     public readonly string code = code;
@@ -20,11 +22,14 @@ internal partial class Position(string code)
     public string kind = OptionCodeRegex().IsMatch(code) ? "期权"
         : TreasuryCodeRegex().IsMatch(code) ? "美国国债" : "未分类";
 
+    private const decimal SharesPerContract = 100m;
+    private const decimal PerFaceDollar = .01m;
+
     // 换算成“价格 × 多少”里的乘数：一张期权对应 100 股；国债按每 100 美元面值报价，所以乘 0.01。
     public decimal Units => qty * kind switch
     {
-        "期权" => 100m,
-        "美国国债" => .01m,
+        "期权" => SharesPerContract,
+        "美国国债" => PerFaceDollar,
         _ => 1m
     };
 
