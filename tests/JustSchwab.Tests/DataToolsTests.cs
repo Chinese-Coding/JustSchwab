@@ -94,7 +94,7 @@ public sealed class DataToolsTests : IDisposable
 
         Assert.Equal(source.Load(), target.Load());
         Assert.Single(target.Audit(), e => e.Action == "设置分类" && !e.Detail.Contains("原值") &&
-                                           e.AtUtc == source.Audit().Single(s => s.Action == "设置分类").AtUtc);
+                                           e.InsertTime == source.Audit().Single(s => s.Action == "设置分类").InsertTime);
         var book = new Book(target.Load());
         target.ApplyCategories(book);
         Assert.Equal("基金", book.Assets["ABC"].Kind);

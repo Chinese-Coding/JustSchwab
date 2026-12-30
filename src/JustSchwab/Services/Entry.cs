@@ -88,7 +88,7 @@ internal static class Entry
 
         return new Trade(DateOnly.ParseExact(input.Date, "yyyy-MM-dd"), action, symbol, qty, price,
             Trade.Money(cash), input.Note, "手记",
-            Fee: string.IsNullOrWhiteSpace(input.Fee) ? null : Trade.Money(fee));
+            fee: string.IsNullOrWhiteSpace(input.Fee) ? null : Trade.Money(fee));
     }
 
     /// <summary>

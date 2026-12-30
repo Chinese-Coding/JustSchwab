@@ -10,9 +10,10 @@ namespace JustSchwab.Models;
 /// 一笔流水，对应数据库 trades 表的一行。
 /// Cents 是净额（美分，用整数避免舍入误差）：收到钱为正，付出钱为负。
 /// Fee 是手续费（美分），已含在 Cents 里；null 表示没有记录。
-/// Source 是来源：手记 / CSV / JSON。Added 是写入账本的时间，同一批导入的值相同。
+/// Source 是来源：手记 / CSV / JSON。InsertTime 是写入账本的时间，同一批导入的值相同。
 /// </summary>
 internal partial record Trade(
+    long Id,
     DateOnly Day,
     string Action,
     string Symbol,
@@ -21,11 +22,18 @@ internal partial record Trade(
     long Cents,
     string Note,
     string Source,
-    long Id = 0,
-    DateTimeOffset? Added = null,
-    long? Fee = null
+    long? Fee,
+    DateTimeOffset InsertTime,
+    DateTimeOffset UpdateTime
 )
 {
+    /// <summary>新建流水，保存时分配主键并填写两个时间。</summary>
+    public Trade(DateOnly day, string action, string symbol, decimal qty, decimal price,
+        long cents, string note, string source, long? fee = null)
+        : this(0, day, action, symbol, qty, price, cents, note, source, fee, default, default)
+    {
+    }
+
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Dollars(Cents);
 
@@ -180,7 +188,7 @@ internal partial record Trade(
             Money(Number(r["Amount"])),
             r.GetValueOrDefault("Description", "") + " " + r["Date"],
             source,
-            Fee: fee
+            fee
         );
     }
 

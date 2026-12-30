@@ -10,7 +10,7 @@ namespace JustSchwab.Data;
 /// <summary>
 /// 一条操作记录。
 /// </summary>
-internal record AuditEntry(DateTime AtUtc, string Action, string Detail);
+internal record AuditEntry(long Id, DateTimeOffset InsertTime, string Action, string Detail);
 
 /// <summary>
 /// 账本的数据库访问层。所有读写 SQLite 的代码都在这里。
@@ -109,8 +109,8 @@ internal class Store : IDisposable
     public List<AuditEntry> Audit(int limit = 500)
     {
         using var db = new LedgerContext(_db);
-        return db.Audit.OrderByDescending(a => a.AtUtc)
-            .ThenByDescending(a => EF.Property<long>(a, "id"))
+        return db.Audit.OrderByDescending(a => a.InsertTime)
+            .ThenByDescending(a => a.Id)
             .Take(limit).ToList();
     }
 
@@ -234,9 +234,11 @@ internal class Store : IDisposable
     /// </summary>
     public static List<Trade> LastImport(List<Trade> rows)
     {
-        var imported = rows.FindAll(t => t.Source != "手记" && t.Added != null);
-        var latest = imported.Max(t => t.Added);
-        return [.. imported.Where(t => t.Added == latest)];
+        var imported = rows.FindAll(t => t.Source != "手记" && t.InsertTime != default);
+        if (imported.Count == 0) return [];
+
+        var latest = imported.Max(t => t.InsertTime);
+        return [.. imported.Where(t => t.InsertTime == latest)];
     }
 
     /// <summary>
@@ -375,7 +377,7 @@ internal class Store : IDisposable
     private void Record(string action, string detail, SqliteTransaction? tx = null)
     {
         using var db = new LedgerContext(_db, tx);
-        db.Audit.Add(new AuditEntry(DateTime.UtcNow, action, detail));
+        db.Audit.Add(new AuditEntry(0, DateTimeOffset.UtcNow, action, detail));
         db.SaveChanges();
     }
 
@@ -480,14 +482,13 @@ internal class Store : IDisposable
             db.Trades.Where(t => t.Id == trade.Id && t.Fee == null)
                 .ExecuteUpdate(update => update
                     .SetProperty(t => t.Fee, fee)
-                    .SetProperty(t => EF.Property<string>(t, "update_time"), now));
+                    .SetProperty(t => t.UpdateTime, added));
         }
 
         // 同批交易共用时间。复制后再入库，避免生成的主键改动界面上的原记录。
         foreach (var trade in additions)
         {
-            var entry = db.Trades.Add(trade with { Id = 0, Added = added });
-            entry.Property<string>("update_time").CurrentValue = now;
+            db.Trades.Add(trade with { Id = 0, InsertTime = added, UpdateTime = added });
         }
 
         db.SaveChanges();

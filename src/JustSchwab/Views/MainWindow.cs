@@ -579,7 +579,7 @@ internal partial class MainWindow : Window
                         // 合并行不提供删除，关闭合并后逐条删除。
                         merged ? Label("") : delete);
                     var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
-                               (t.Added?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "未记录");
+                               (t.InsertTime == default ? "未记录" : t.InsertTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
                     if (merged)
                     {
                         meta = "合并记录\n" + string.Join("\n", line.Select(x => $"{ActionName(x.Action)}  {F(x.Cash)}")) +

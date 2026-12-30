@@ -2,12 +2,46 @@ using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace JustSchwab.Tests;
 
 public class StoreTests
 {
+    [Fact]
+    public void EverySqliteColumnMapsToARecordProperty()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var store = new Store(path);
+            using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var context = new LedgerContext(connection);
+            foreach (var entity in context.Model.GetEntityTypes())
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT name FROM pragma_table_info($table)";
+                command.Parameters.AddWithValue("$table", entity.GetTableName());
+                using var reader = command.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(0));
+                }
+
+                var properties = entity.GetProperties().ToList();
+                Assert.All(properties, property => Assert.NotNull(property.PropertyInfo));
+                Assert.Equal(columns.Order(), properties.Select(p => p.GetColumnName().ToLowerInvariant()).Order());
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ImportAndManualEntryPreserveSourceQuantityAndQuotes()
     {
@@ -26,7 +60,8 @@ public class StoreTests
             var saved = db.Load();
             Assert.All(saved, t =>
             {
-                Assert.NotNull(t.Added);
+                Assert.NotEqual(default, t.InsertTime);
+                Assert.Equal(t.InsertTime, t.UpdateTime);
                 Assert.Equal("CSV", t.Source);
             });
             Assert.Empty(Trade.NewRows(saved, imported.TakeLast(2)));
@@ -139,7 +174,11 @@ public class StoreTests
         Assert.Single(audit, a => a.Action == "设置报价");
         Assert.Equal(2, audit.Count(a => a.Action == "设置分类"));
         Assert.Equal("删除分类", Assert.Single(db.Audit(1)).Action);
-        Assert.All(audit, a => Assert.Equal(DateTimeKind.Utc, a.AtUtc.Kind));
+        Assert.All(audit, a =>
+        {
+            Assert.True(a.Id > 0);
+            Assert.Equal(TimeSpan.Zero, a.InsertTime.Offset);
+        });
     }
 
     [Fact]

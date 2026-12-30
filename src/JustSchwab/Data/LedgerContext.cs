@@ -2,17 +2,21 @@ using System.Globalization;
 using JustSchwab.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace JustSchwab.Data;
 
 /// <summary>最新报价，更新时间保留原始 UTC 文本。</summary>
-internal record Quote(string Symbol, decimal Price, string QuoteTime);
+internal record Quote(string Symbol, decimal Price, string QuoteTime,
+    DateTimeOffset InsertTime, DateTimeOffset UpdateTime);
 
 /// <summary>估值日收盘价。</summary>
-internal record ClosingPrice(string Symbol, DateOnly Day, decimal Price, string Source);
+internal record ClosingPrice(string Symbol, DateOnly Day, decimal Price, string Source,
+    DateTimeOffset InsertTime, DateTimeOffset UpdateTime);
 
 /// <summary>手动指定的证券类别。</summary>
-internal record Category(string Symbol, string Kind);
+internal record Category(string Symbol, string Kind,
+    DateTimeOffset InsertTime, DateTimeOffset UpdateTime);
 
 /// <summary>每次操作使用独立上下文，复用 Store 的连接和事务，避免缓存其他窗口已修改的记录。</summary>
 internal sealed class LedgerContext : DbContext
@@ -39,25 +43,33 @@ internal sealed class LedgerContext : DbContext
     /// <summary>映射 Schema.sql 的既有表，沿用 SQLite 的 decimal 文本和整数美分存储。</summary>
     protected override void OnModelCreating(ModelBuilder model)
     {
+        var utc = new ValueConverter<DateTimeOffset, string>(
+            time => Store.UtcText(time),
+            text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal));
+
         var trades = model.Entity<Trade>();
         trades.ToTable("trades");
-        trades.Property<string?>("update_time");
-        trades.Property(t => t.Added).HasColumnName("insert_time").HasConversion(
-            time => Store.UtcText(time!.Value),
-            text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture));
+        trades.Property(t => t.InsertTime).HasColumnName("insert_time").HasConversion(utc);
+        trades.Property(t => t.UpdateTime).HasColumnName("update_time").HasConversion(utc);
 
-        model.Entity<Quote>().ToTable("quotes").HasKey(q => q.Symbol);
-        model.Entity<Quote>().Property(q => q.QuoteTime).HasColumnName("quote_time");
-        model.Entity<ClosingPrice>().ToTable("closes").HasKey(c => new { c.Symbol, c.Day });
-        model.Entity<Category>().ToTable("categories").HasKey(c => c.Symbol);
+        var quotes = model.Entity<Quote>();
+        quotes.ToTable("quotes").HasKey(q => q.Symbol);
+        quotes.Property(q => q.QuoteTime).HasColumnName("quote_time");
+        quotes.Property(q => q.InsertTime).HasColumnName("insert_time").HasConversion(utc);
+        quotes.Property(q => q.UpdateTime).HasColumnName("update_time").HasConversion(utc);
+
+        var closes = model.Entity<ClosingPrice>();
+        closes.ToTable("closes").HasKey(c => new { c.Symbol, c.Day });
+        closes.Property(c => c.InsertTime).HasColumnName("insert_time").HasConversion(utc);
+        closes.Property(c => c.UpdateTime).HasColumnName("update_time").HasConversion(utc);
+
+        var categories = model.Entity<Category>();
+        categories.ToTable("categories").HasKey(c => c.Symbol);
+        categories.Property(c => c.InsertTime).HasColumnName("insert_time").HasConversion(utc);
+        categories.Property(c => c.UpdateTime).HasColumnName("update_time").HasConversion(utc);
 
         var audit = model.Entity<AuditEntry>();
         audit.ToTable("audit");
-        audit.Property<long>("id");
-        audit.HasKey("id");
-        audit.Property(a => a.AtUtc).HasColumnName("insert_time").HasConversion(
-            time => Store.UtcText(time),
-            text => DateTime.Parse(text, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal));
+        audit.Property(a => a.InsertTime).HasColumnName("insert_time").HasConversion(utc);
     }
 }

@@ -106,7 +106,7 @@ internal partial class MainWindow
 
         string? backup = null;
         await Dialog("确认撤销导入",
-            Wrapped($"将删除 {batch[0].Added!.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss} 导入的 {batch.Count} 笔交易，" +
+            Wrapped($"将删除 {batch[0].InsertTime.ToLocalTime():yyyy-MM-dd HH:mm:ss} 导入的 {batch.Count} 笔交易，" +
                     $"交易日 {batch.Min(t => t.Day):yyyy-MM-dd} 至 {batch.Max(t => t.Day):yyyy-MM-dd}。\n" +
                     "手动添加的交易保留。撤销前会自动备份。"),
             "撤销导入", () =>
@@ -156,7 +156,7 @@ internal partial class MainWindow
         foreach (var entry in _db.Audit())
         {
             list.Children.Add(
-                Wrapped($"{entry.AtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {entry.Action}\n{entry.Detail}"));
+                Wrapped($"{entry.InsertTime.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {entry.Action}\n{entry.Detail}"));
         }
 
         if (list.Children.Count == 0)
