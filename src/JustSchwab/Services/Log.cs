@@ -38,6 +38,15 @@ internal static class Log
         _logger?.Information("{Text:l}", message);
     }
 
+    /// <summary>
+    /// 记录警告：操作能继续，但有一部分没做成。
+    /// </summary>
+    /// <param name="message">日志内容。</param>
+    public static void Warn(string message)
+    {
+        _logger?.Warning("{Text:l}", message);
+    }
+
     public static void Error(string message, Exception e)
     {
         _logger?.Error(e, "{Text:l}", message);

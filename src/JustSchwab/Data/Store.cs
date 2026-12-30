@@ -124,6 +124,7 @@ internal class Store : IDisposable
 
             File.Move(temp, target, true);
             Record("导出备份", target);
+            Log.Info("导出备份：" + target);
         }
         finally
         {
@@ -170,6 +171,68 @@ internal class Store : IDisposable
         return (long)c.ExecuteScalar()! == 1;
     }
 
+    /// <summary>
+    /// 判断现在的 SQLite 里面有没有某张表
+    /// </summary>
+    /// <param name="path"></param>
+    /// <param name="name"></param>
+    /// <returns></returns>
+    private static bool HasTable(string path, string name)
+    {
+        using var db = Open(path, SqliteOpenMode.ReadOnly);
+        using var c = db.CreateCommand();
+        c.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=$name";
+        c.Parameters.AddWithValue("$name", name);
+        return (long)c.ExecuteScalar()! == 1;
+    }
+
+    // (代码, 估值日) -> 历史收盘价。
+    public Dictionary<(string, DateOnly), decimal> Closes()
+    {
+        using var c = _db.CreateCommand();
+        c.CommandText = "SELECT symbol,day,price FROM closes";
+        using var r = c.ExecuteReader();
+        var closes = new Dictionary<(string, DateOnly), decimal>();
+        while (r.Read())
+        {
+            closes[(r.GetString(0), DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"))] = r.GetDecimal(2);
+        }
+
+        return closes;
+    }
+
+    // 写入历史价格；价格为 null 表示删除。
+    public void SaveCloses(IEnumerable<(string Symbol, DateOnly Day, decimal? Price)> closes, string source)
+    {
+        using var tx = _db.BeginTransaction();
+        // 日志只记代码和日期，不记价格；提交成功后才写。
+        var changes = new List<string>();
+        foreach (var (symbol, day, price) in closes)
+        {
+            var date = day.ToString("yyyy-MM-dd");
+            if (price is not { } value)
+            {
+                Execute("DELETE FROM closes WHERE symbol=$p0 AND day=$p1", tx, symbol, date);
+            }
+            else if (value < 0)
+            {
+                throw new Exception("价格不能为负");
+            }
+            else
+            {
+                Execute("INSERT OR REPLACE INTO closes VALUES($p0,$p1,$p2,$p3)", tx, symbol, date, value, source);
+            }
+
+            changes.Add($"历史价格已{(price == null ? "删除" : "保存")}：{symbol} {date}（{source}）");
+        }
+
+        tx.Commit();
+        foreach (var change in changes)
+        {
+            Log.Info(change);
+        }
+    }
+
     // 清空交易，保留分类和报价。返回清空前自动备份的路径。
     public string Clear(List<Trade> current)
     {
@@ -179,6 +242,7 @@ internal class Store : IDisposable
         Record("清空交易", $"{current.Count} 笔，备份 {backup}", tx);
         Execute("DELETE FROM trades", tx);
         tx.Commit();
+        Log.Info($"清空交易：{current.Count} 笔，备份 {backup}");
         return backup;
     }
 
@@ -201,7 +265,7 @@ internal class Store : IDisposable
 
         try
         {
-            _ = new Book(current.Except(batch).ToList());
+            _ = new Book([.. current.Except(batch)]);
         }
         catch (FormatException e)
         {
@@ -218,6 +282,7 @@ internal class Store : IDisposable
         }
 
         tx.Commit();
+        Log.Info($"撤销导入：{batch.Count} 笔，备份 {backup}");
         return backup;
     }
 
@@ -227,6 +292,10 @@ internal class Store : IDisposable
         Inspect(path);
         // 旧版备份没有手续费列。
         var fee = HasFee(path) ? "fee" : "NULL";
+        // 没有历史价格表的旧备份，保留当前的历史价格。
+        var closes = HasTable(path, "closes")
+            ? "DELETE FROM main.closes; INSERT INTO main.closes SELECT symbol,day,price,source FROM src.closes;"
+            : "";
         var temp = Path.GetTempFileName();
         try
         {
@@ -249,9 +318,11 @@ internal class Store : IDisposable
                              SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,{fee} FROM src.trades;
                          INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
                          INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
+                         {closes}
                          """, tx);
                 _ = new Book(Load(tx));
                 tx.Commit();
+                Log.Info($"从备份恢复：{Path.GetFullPath(path)}，原账本备份 {backup}");
             }
             finally
             {
@@ -303,12 +374,17 @@ internal class Store : IDisposable
         c.ExecuteNonQuery();
     }
 
-    // 手动写一条操作记录（增删改数据本身由触发器记录）。
+    /// <summary>
+    /// 手动写一条操作记录（增删改数据本身由触发器记录）。
+    /// 诊断日志由调用方在提交成功后写。
+    /// </summary>
+    /// <param name="action">操作名。</param>
+    /// <param name="detail">操作详情。</param>
+    /// <param name="tx">所在事务，可为空。</param>
     private void Record(string action, string detail, SqliteTransaction? tx = null)
     {
         Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%fZ','now'),$p0,$p1)", tx,
             action, detail);
-        Log.Info(action);
     }
 
     // 防止多开窗口互相覆盖：界面上的数据和库里的不一致就拒绝写入。
@@ -349,6 +425,7 @@ internal class Store : IDisposable
         }
 
         c.ExecuteNonQuery();
+        Log.Info($"类别已设置：{symbol} {kind}");
     }
 
     // 按日期和录入顺序读出全部交易。

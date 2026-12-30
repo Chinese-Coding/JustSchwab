@@ -1,0 +1,124 @@
+using JustSchwab.Models;
+
+namespace JustSchwab.Services;
+
+/// <summary>
+/// 某个月末的账本。
+/// </summary>
+/// <param name="End">月末日期。</param>
+/// <param name="Book">累计到这个月末的账本。</param>
+/// <param name="Current">这个月是否还没过完；是则估值用当前报价。</param>
+internal record MonthBook(DateOnly End, Book Book, bool Current)
+{
+    /// <summary>
+    /// 月末仍有数量的持仓。
+    /// </summary>
+    public List<Position> Holdings => [.. Book.assets.Values.Where(p => p.qty != 0)];
+
+    /// <summary>
+    /// 缺价格的持仓。
+    /// </summary>
+    /// <param name="price">按代码取价，查不到返回 null。</param>
+    /// <returns>查不到价格的持仓。</returns>
+    public List<Position> Missing(Func<string, decimal?> price) => [.. Holdings.Where(p => price(p.code) == null)];
+
+    /// <summary>
+    /// 月末账户估值。
+    /// </summary>
+    /// <param name="price">按代码取价，查不到返回 null。</param>
+    /// <returns>缺价格或有待核对项时返回 null。</returns>
+    public decimal? Value(Func<string, decimal?> price) => Valuation.AccountValue(Book, price);
+}
+
+/// <summary>
+/// 账户估值和按月切分账本。
+/// </summary>
+internal static class Valuation
+{
+    /// <summary>
+    /// 账户估值 = 现金 + 持仓市值。
+    /// </summary>
+    /// <param name="book">要估值的账本。</param>
+    /// <param name="price">按代码取价，查不到返回 null。</param>
+    /// <returns>缺价格或账本有待核对项时返回 null，避免给出错误数字。</returns>
+    public static decimal? AccountValue(Book book, Func<string, decimal?> price)
+    {
+        if (book.issues.Count > 0)
+        {
+            return null;
+        }
+
+        var total = book.cash;
+        foreach (var position in book.assets.Values.Where(position => position.qty != 0))
+        {
+            if (price(position.code) is not { } unitPrice)
+            {
+                return null;
+            }
+
+            total += position.Units * unitPrice;
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// 某个月末的取价函数：本月用当前报价，过去的月份用历史收盘价。
+    /// </summary>
+    /// <param name="month">要估值的月份。</param>
+    /// <param name="quotes">当前报价。</param>
+    /// <param name="closes">历史收盘价。</param>
+    /// <returns>按代码取价的函数，查不到返回 null。</returns>
+    public static Func<string, decimal?> PriceAt(
+        MonthBook month,
+        IReadOnlyDictionary<string, decimal> quotes,
+        IReadOnlyDictionary<(string, DateOnly), decimal> closes
+    ) => code =>
+    {
+        if (month.Current)
+        {
+            return quotes.TryGetValue(code, out var quote) ? quote : null;
+        }
+
+        return closes.TryGetValue((code, month.End), out var close) ? close : null;
+    };
+
+    /// <summary>
+    /// 返回这个月的最后一天的日期. 实际上就是这一天的, 年, 月, 和这个月的天数, 拼接起来得到的
+    /// </summary>
+    public static DateOnly MonthEnd(DateOnly day) =>
+        new(day.Year, day.Month, DateTime.DaysInMonth(day.Year, day.Month));
+
+    /// <summary>
+    /// 给每个月末生成一份累计账本，内容是从第一笔交易算到那个月底的全部流水. 类似一种前缀和的形式
+    /// </summary>
+    /// <param name="rows">rows 必须按日期排序</param>
+    /// <param name="today"></param>
+    /// <returns></returns>
+    public static List<MonthBook> Months(IReadOnlyList<Trade> rows, DateOnly today)
+    {
+        var months = new List<MonthBook>();
+        if (rows.Count == 0)
+        {
+            return months;
+        }
+
+        // 获取
+        var last = MonthEnd(rows[^1].Day > today ? rows[^1].Day : today);
+        // 获取交易列表里面的一天所在月份的最后一天, 把数据添加到 moths 之后, 再跳转到下个月的最后一天.
+        for (var end = MonthEnd(rows[0].Day); end <= last; end = MonthEnd(end.AddDays(1)))
+        {
+            var current = end >= today;
+            // 过去的月份不查期权过期：到期流水常在下月初才入账，今天的账本已经查过。
+            months.Add(
+                new MonthBook(
+                    end,
+                    new Book(rows.TakeWhile(t => t.Day <= end), current ? today : DateOnly.MinValue),
+                    current
+                )
+            );
+        }
+
+        return months;
+    }
+}

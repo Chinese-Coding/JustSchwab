@@ -15,6 +15,8 @@ internal partial class Book
 
     // 平仓明细
     public List<Closing> closings = [];
+    // 出入金，计算账户收益率用
+    public List<Trade> transfers = [];
     // 股息、利息、费用等
     public List<Trade> distributions = [];
     // 按代码索引的持仓
@@ -42,7 +44,8 @@ internal partial class Book
         };
     }
 
-    public Book(IEnumerable<Trade> rows)
+    // asOf 是账本截止日，判断期权是否过期时用它；默认是今天。
+    public Book(IEnumerable<Trade> rows, DateOnly? asOf = null)
     {
         // 内部转账成对出现，按（日期, 代码）累加数量，正常情况下应抵消为 0。
         var journals = new Dictionary<(DateOnly, string), decimal>();
@@ -59,6 +62,7 @@ internal partial class Book
                 case "Wire Received" or "Wire Sent" or "MoneyLink Transfer" or "MoneyLink Deposit"
                     or "MoneyLink Withdrawal" or "ACH Deposit" or "ACH Withdrawal":
                     net += v;
+                    transfers.Add(t);
                     continue;
                 case "Credit Interest" or "Bank Interest" or "Service Fee" or "Margin Interest" or "Promotional Award":
                     distributions.Add(t);
@@ -183,7 +187,7 @@ internal partial class Book
         {
             var parts = p.code.Split(' ');
             if (parts.Length >= 2 && DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var exp) &&
-                exp < Market.Today())
+                exp < (asOf ?? Market.Today()))
             {
                 issues.Add(p.code + " 到期待核对");
             }

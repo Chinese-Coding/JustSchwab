@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.Themes.Fluent;
 using JustSchwab.Data;
 using JustSchwab.Models;
@@ -62,7 +63,8 @@ public class MainWindowTests
     {
         public readonly MainWindow Window;
 
-        public Screen(bool empty = false, Dictionary<string, decimal>? prices = null)
+        public Screen(bool empty = false, Dictionary<string, decimal>? prices = null,
+            Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
         {
             var store = new Store(":memory:");
             if (!empty)
@@ -75,7 +77,7 @@ public class MainWindowTests
                 store.Save(store.Load(), [], prices: prices);
             }
 
-            Window = new MainWindow(store, false);
+            Window = new MainWindow(store, false, () => new DateOnly(2026, 12, 29), history);
             Window.Show();
             Window.UpdateLayout();
         }
@@ -138,6 +140,69 @@ public class MainWindowTests
         screen.All<TextBox>().Single().Text = "XY";
         screen.CheckRows(1);
         Assert.Equal(0.16m.ToString("P1"), Cells(1)[7]);
+    }
+
+    [AvaloniaFact]
+    public void HoldingsSortByFloatingReturn()
+    {
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 100, ["XYZ"] = 8 });
+
+        string Return(int row)
+        {
+            var cell = ((Grid)((Border)screen.Table.Children[row]).Child!).Children[9];
+            return ((TextBlock)((Border)cell).Child!).Text!;
+        }
+
+        // ABC: (105 - 10.50) / 10.50; XYZ: (16 - 20) / 20.
+        screen.Click("收益率");
+        Assert.Equal(9m.ToString("P1"), Return(1));
+        Assert.Equal((-.2m).ToString("P1"), Return(2));
+        screen.Click("收益率 ↓");
+        Assert.Equal((-.2m).ToString("P1"), Return(1));
+    }
+
+    [AvaloniaFact]
+    public void MonthlyReturnsAppearAfterFillingHistory()
+    {
+        var asked = new List<string>();
+        // 每个工作日都有价：股票 10，期权 0.01。
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 10, ["XYZ"] = 10 },
+            history: (ticker, from, to) =>
+            {
+                asked.Add(ticker);
+                var bars = new Dictionary<DateOnly, decimal>();
+                for (var day = from; day <= to; day = day.AddDays(1))
+                {
+                    if (day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                    {
+                        bars[day] = ticker.StartsWith("O:") ? .01m : 10;
+                    }
+                }
+
+                return Task.FromResult(bars);
+            });
+
+        string Cell(int row, int column)
+        {
+            var cell = ((Grid)((Border)screen.Table.Children[row]).Child!).Children[column];
+            return ((Border)cell).Child switch
+            {
+                Button button => (string)button.Content!,
+                var text => ((TextBlock)text!).Text!
+            };
+        }
+
+        screen.Click("月度汇总");
+        // 第 1 行是全年，第 13 行是 1 月。
+        Assert.Equal("缺 3 项价格", Cell(13, 7));
+        Assert.Equal("—", Cell(13, 8));
+        screen.Click("补齐历史价格");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(["SPY", "ABC", "O:ABC260116P00040000", "XYZ"], asked.OrderBy(t => t != "SPY").ThenBy(t => t));
+        Assert.NotEqual("—", Cell(13, 8));
+        Assert.NotEqual("—", Cell(1, 8));
+        Assert.Equal("2026 全年", Cell(1, 0));
     }
 
     [AvaloniaFact]
@@ -274,7 +339,7 @@ public class MainWindowTests
     {
         using var screen = new Screen();
         screen.Click("月度汇总");
-        screen.CheckRows(12);
+        screen.CheckRows(13);
         var scroll = screen.Find<ScrollViewer>("TableScroll");
         scroll.Offset = new Vector(0, 100);
         var saved = scroll.Offset;
@@ -283,7 +348,7 @@ public class MainWindowTests
         screen.Find<ComboBox>("ActivityFilter").SelectedItem = "分红";
         screen.CheckRows(1);
         screen.Click("← 返回月度汇总");
-        screen.CheckRows(12);
+        screen.CheckRows(13);
         Assert.Equal(saved, scroll.Offset);
     }
 

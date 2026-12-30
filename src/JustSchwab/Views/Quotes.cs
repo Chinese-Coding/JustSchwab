@@ -77,6 +77,7 @@ internal partial class MainWindow
         _quoteStatus.Text = "正在查询 Yahoo Finance…";
         var snapshot = _rows;
         var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
+        Log.Info($"开始更新报价：{holdings.Count} 项持仓");
         try
         {
             using var limit = new SemaphoreSlim(3);
@@ -85,7 +86,7 @@ internal partial class MainWindow
                 await limit.WaitAsync();
                 try
                 {
-                    var ticker = Market.Ticker(p);
+                    var ticker = Market.Ticker(p.kind, p.code);
                     if (ticker == null)
                     {
                         return (Code: p.code, Price: 0m, Time: "", Error: "需手填或导入");
@@ -97,6 +98,7 @@ internal partial class MainWindow
                 }
                 catch (Exception e)
                 {
+                    Log.Error("报价查询失败：" + p.code, e);
                     return (Code: p.code, Price: 0m, Time: "", Error: e.Message);
                 }
                 finally
@@ -112,6 +114,7 @@ internal partial class MainWindow
             // 查询期间账本被重新加载过，这次结果作废。
             if (snapshot != _rows)
             {
+                Log.Warn("报价结果作废：查询期间账本有变动");
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";
                 return;
             }
@@ -125,6 +128,12 @@ internal partial class MainWindow
             }
 
             var bad = results.Where(r => r.Price == 0).ToList();
+            Log.Info($"报价更新结束：成功 {good.Count}，未更新 {bad.Count}");
+            if (bad.Count > 0)
+            {
+                Log.Warn("未更新的代码：" + string.Join("、", bad.Select(r => r.Code)));
+            }
+
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
                                 + (bad.Count == 0
                                     ? ""
