@@ -5,11 +5,13 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Views;
 
+/// <summary>主窗口的证券分类与筛选。</summary>
 internal partial class MainWindow
 {
     // 当前选中的类别（可多选），空表示全部。
     private readonly HashSet<string> _categories = [];
 
+    /// <summary>切换单个类别，选择全部时清空筛选。</summary>
     private void ToggleCategory(string kind)
     {
         if (kind == "全部")
@@ -29,7 +31,7 @@ internal partial class MainWindow
     /// </summary>
     private void CategoryChips()
     {
-        var assets = _book.assets.Values.Where(p => p.qty != 0 == (_page == 0)).ToList();
+        List<Position> assets = [.. _book.assets.Values.Where(p => (p.qty != 0) == (_page == 0))];
         foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
         {
             var count = kind == "全部" ? assets.Count : assets.Count(p => p.kind == kind);

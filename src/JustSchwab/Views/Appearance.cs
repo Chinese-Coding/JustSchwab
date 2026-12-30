@@ -8,6 +8,7 @@ using Avalonia.Themes.Fluent;
 
 namespace JustSchwab.Views;
 
+/// <summary>主窗口外观和主题偏好。</summary>
 internal partial class MainWindow
 {
     // Shared brushes update both the ledger and any open dialogs.
@@ -161,9 +162,11 @@ internal partial class MainWindow
             try
             {
                 await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
+                Services.Log.Info("外观偏好已保存：" + theme.Key);
             }
             catch (Exception e)
             {
+                Services.Log.Error("无法保存外观偏好", e);
                 await Message("已切换，无法保存偏好", e.Message);
             }
         };

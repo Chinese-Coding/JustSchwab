@@ -51,12 +51,12 @@ internal static class Valuation
         var total = book.cash;
         foreach (var position in book.OpenPositions())
         {
-            if (price(position.code) is not { } unitPrice)
+            if (position.MarketValue(price(position.code)) is not { } value)
             {
                 return null;
             }
 
-            total += position.Units * unitPrice;
+            total += value;
         }
 
         return total;

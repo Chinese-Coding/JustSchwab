@@ -18,6 +18,9 @@ internal partial class Position(string code)
     // 这只证券的股息及扣税等净额。
     public decimal income;
 
+    /// <summary>已实现的交易盈亏和税后分配，清仓后即为总盈亏。</summary>
+    public decimal RealizedTotal => real + income;
+
     // 先按代码格式猜类别；股票/基金之后由 Book 根据备注判断，或由用户手动指定。
     public string kind = OptionCodeRegex().IsMatch(code) ? "期权"
         : TreasuryCodeRegex().IsMatch(code) ? "美国国债" : "未分类";
@@ -33,13 +36,18 @@ internal partial class Position(string code)
         _ => 1m
     };
 
+    /// <summary>按报价单位计算市值，缺价时保留未知状态。</summary>
+    public decimal? MarketValue(decimal? price) => Units * price;
+
     // expired：最后一笔持仓变动是否为期权到期。last：最后一次持仓变动的日期。
     public bool expired;
     public DateOnly last;
 
+    /// <summary>匹配嘉信和紧凑格式的期权合约。</summary>
     [GeneratedRegex(@"( \d{1,2}/\d{1,2}/\d{4} [\d.]+ [CP]$|\d{6}[CP]\d{8}$)")]
     private static partial Regex OptionCodeRegex();
 
+    /// <summary>匹配美国国债的 CUSIP 代码。</summary>
     [GeneratedRegex("^912[A-Z0-9]{6}$")]
     private static partial Regex TreasuryCodeRegex();
 }

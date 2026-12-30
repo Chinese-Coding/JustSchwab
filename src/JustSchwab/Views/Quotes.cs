@@ -4,6 +4,7 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>持仓报价的刷新与状态显示。</summary>
 internal partial class MainWindow
 {
     // 这个文件存在表示用户关闭了“启动时更新”。
@@ -100,25 +101,25 @@ internal partial class MainWindow
                 return;
             }
 
-            var good = results.Where(r => r.Price > 0).ToList();
+            var good = results.Prices;
             if (good.Count > 0)
             {
-                _db.Save(_rows, [], prices: good.ToDictionary(r => r.Code, r => r.Price),
-                    timestamps: good.ToDictionary(r => r.Code, r => r.Time));
+                _db.Save(_rows, [], prices: good, timestamps: results.Times);
                 Reload();
             }
 
-            var bad = results.Where(r => r.Price == 0).ToList();
+            var bad = results.Failed;
             Log.Info($"报价更新结束：成功 {good.Count}，未更新 {bad.Count}");
+            var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
-                Log.Warn("未更新的代码：" + string.Join("、", bad.Select(r => r.Code)));
+                Log.Warn("未更新的代码：" + failedCodes);
             }
 
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
                                 + (bad.Count == 0
                                     ? ""
-                                    : "   ·   未更新（保留原值） " + string.Join("、", bad.Select(r => r.Code)));
+                                    : "   ·   未更新（保留原值） " + failedCodes);
             ToolTip.SetTip(_quoteStatus, string.Join("\n", bad.Select(r => r.Code + "  " + r.Error)));
         }
         catch (Exception ex)

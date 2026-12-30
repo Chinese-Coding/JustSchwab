@@ -26,7 +26,7 @@ internal class Store : IDisposable
     public static string UtcText(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    // 指定 SQLite 原生库：Windows 用随程序带的 e_sqlite3，其他系统用系统的 libsqlite3.so.0。
+    /// <summary>为当前平台注册 SQLite 原生库。</summary>
     static Store()
     {
         NativeLibrary.SetDllImportResolver(
@@ -67,6 +67,11 @@ internal class Store : IDisposable
 
         Execute(Schema(), tx);
         tx.Commit();
+        if (upgrade)
+        {
+            Log.Info("账本已升级，已添加手续费列");
+        }
+
         using var c = _db.CreateCommand();
         c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
         if (c.ExecuteScalar() is not "TEXT")
@@ -89,6 +94,7 @@ internal class Store : IDisposable
         return (long)c.ExecuteScalar()! == 1;
     }
 
+    /// <summary>读取内嵌的建表和触发器脚本。</summary>
     private static string Schema()
     {
         using var stream = typeof(Store).Assembly.GetManifestResourceStream("Schema.sql")!;
@@ -179,6 +185,7 @@ internal class Store : IDisposable
         }
     }
 
+    /// <summary>检查备份是否包含手续费列。</summary>
     private static bool HasFee(string path)
     {
         using var db = Open(path, SqliteOpenMode.ReadOnly);
@@ -273,7 +280,7 @@ internal class Store : IDisposable
     /// </summary>
     public static List<Trade> LastImport(List<Trade> rows)
     {
-        var imported = rows.Where(t => t.Source != "手记" && t.Added != null).ToList();
+        var imported = rows.FindAll(t => t.Source != "手记" && t.Added != null);
         var latest = imported.Max(t => t.Added);
         return [.. imported.Where(t => t.Added == latest)];
     }
@@ -382,6 +389,7 @@ internal class Store : IDisposable
         return path;
     }
 
+    /// <summary>以指定访问模式打开独立的数据库连接。</summary>
     private static SqliteConnection Open(string file, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -589,6 +597,7 @@ internal class Store : IDisposable
         }
     }
 
+    /// <summary>释放账本连接。</summary>
     public void Dispose()
     {
         _db.Dispose();

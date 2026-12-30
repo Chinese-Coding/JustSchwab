@@ -8,9 +8,13 @@ namespace JustSchwab.ViewModels;
 /// </summary>
 internal static class DividendMerge
 {
-    public static bool Tax(string action)
+    /// <summary>同日同证券的候选交易。其他股息会让税款归属不明确。</summary>
+    private sealed class Group
     {
-        return Book.DividendTax(action);
+        public readonly List<Trade> Dividends = [];
+        public readonly List<Trade> Taxes = [];
+        public bool Ambiguous;
+        public bool CanMerge => !Ambiguous && Taxes.Count > 0 && Dividends.Count > 0;
     }
 
     /// <summary>
@@ -19,24 +23,47 @@ internal static class DividendMerge
     /// </summary>
     public static List<Trade[]> Rows(IReadOnlyList<Trade> trades)
     {
-        var groups = trades
-            .Where(t => t.Symbol != "" && (Tax(t.Action) || ActivityFilter.Matches("分红", t.Action)))
-            .GroupBy(t => (t.Day, t.Symbol))
-            .Where(g => g.Any(t => Tax(t.Action))
-                        && g.Any(t => !Tax(t.Action))
-                        && g.All(t => Tax(t.Action) || t.Action == "Reinvest Dividend"))
-            .ToDictionary(g => g.Key, g => g.OrderBy(t => Tax(t.Action)).ToArray());
-        var result = new List<Trade[]>();
-        foreach (var t in trades)
+        var groups = new Dictionary<(DateOnly, string), Group>();
+        foreach (var trade in trades)
         {
-            if (!groups.TryGetValue((t.Day, t.Symbol), out var group) ||
-                !group.Contains(t, ReferenceEqualityComparer.Instance))
+            var tax = Book.DividendTax(trade.Action);
+            if (trade.Symbol == "" || (!tax && !Book.Dividend(trade.Action)))
             {
-                result.Add([t]);
+                continue;
             }
-            else if (ReferenceEquals(t, group[0]))
+
+            var key = (trade.Day, trade.Symbol);
+            if (!groups.TryGetValue(key, out var group))
             {
-                result.Add(group);
+                group = new Group();
+                groups.Add(key, group);
+            }
+
+            if (tax)
+            {
+                group.Taxes.Add(trade);
+            }
+            else if (trade.Action == "Reinvest Dividend")
+            {
+                group.Dividends.Add(trade);
+            }
+            else
+            {
+                group.Ambiguous = true;
+            }
+        }
+
+        var result = new List<Trade[]>();
+        foreach (var trade in trades)
+        {
+            if (!groups.TryGetValue((trade.Day, trade.Symbol), out var group)
+                || !group.CanMerge || (!Book.DividendTax(trade.Action) && !Book.Dividend(trade.Action)))
+            {
+                result.Add([trade]);
+            }
+            else if (ReferenceEquals(trade, group.Dividends[0]))
+            {
+                result.Add([.. group.Dividends, .. group.Taxes]);
             }
         }
 

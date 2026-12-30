@@ -29,9 +29,11 @@ internal static partial class Market
     private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById(
         OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
 
+    /// <summary>按美东时区确定交易日。</summary>
     internal static DateOnly EasternDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).DateTime);
 
+    /// <summary>取得当前美东日期。</summary>
     public static DateOnly Today() => EasternDate(DateTimeOffset.UtcNow);
 
 
@@ -158,6 +160,7 @@ internal static partial class Market
         return (price, time);
     }
 
+    /// <summary>请求并校验 Yahoo 的美元报价和行情时间。</summary>
     public static async Task<(decimal Price, DateTimeOffset Time)> Fetch(string ticker)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get,
@@ -168,9 +171,11 @@ internal static partial class Market
         return Parse(await response.Content.ReadAsStringAsync(), ticker);
     }
 
+    /// <summary>匹配可用于期权查询的标的代码。</summary>
     [GeneratedRegex("^[A-Z]{1,6}$")]
     private static partial Regex OptionRootRegex();
 
+    /// <summary>匹配普通股票及带类别后缀的代码。</summary>
     [GeneratedRegex("^[A-Z]{1,6}([.-][A-Z])?$")]
     private static partial Regex TickerCodeRegex();
 }

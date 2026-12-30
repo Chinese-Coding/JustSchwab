@@ -1,0 +1,116 @@
+using JustSchwab.Models;
+using JustSchwab.Services;
+using JustSchwab.ViewModels;
+using Xunit;
+
+namespace JustSchwab.Tests;
+
+/// <summary>验证界面共用的账本、流水和报价计算口径。</summary>
+public class ReportTests
+{
+    private static readonly DateOnly Day = new(2026, 1, 5);
+
+    /// <summary>构造以美分为净额的测试交易。</summary>
+    private static Trade Row(string action, long cents, decimal qty = 0, string code = "ABC") =>
+        new(Day, action, code, qty, 0, cents, "", "CSV");
+
+    /// <summary>平仓收益抵减回本价，账户盈亏扣除净入金。</summary>
+    [Fact]
+    public void PartialSaleReducesBreakEvenPrice()
+    {
+        var book = new Book([Row("Wire Received", 10000), Row("Buy", -4000, 4), Row("Sell", 2600, 2)]);
+        var prices = new Dictionary<string, decimal> { ["ABC"] = 12 };
+        var holding = Assert.Single(Portfolio.Holdings(book, prices));
+        Assert.Equal(10m, holding.AveragePrice);
+        Assert.Equal(7m, holding.BreakEvenPrice);
+        Assert.Equal(6m, Assert.Single(BreakdownReport.Closings(book)).Total);
+        var summary = Portfolio.Summary(book, prices, Day);
+        Assert.Equal(110m, summary.Value);
+        Assert.Equal(10m, summary.Profit);
+        Assert.Equal(holding.Total, summary.Profit);
+    }
+
+    /// <summary>缺价时仍能看成本，估值与收益保持未知。</summary>
+    [Fact]
+    public void MissingQuoteLeavesProfitUnknown()
+    {
+        var book = new Book([Row("Buy", -1000, 1)]);
+        var prices = new Dictionary<string, decimal>();
+        Assert.Equal(new AccountSummary(null, null, null, 1), Portfolio.Summary(book, prices, Day));
+        Assert.Equal(10m, Assert.Single(Portfolio.Holdings(book, prices)).AveragePrice);
+    }
+
+    /// <summary>流水和明细使用相同的扣税分类，其他交易保留原顺序。</summary>
+    [Theory]
+    [InlineData("NRA Tax Adj")]
+    [InlineData("NRA Tax")]
+    [InlineData("NRA Withholding")]
+    [InlineData("Foreign Tax Paid")]
+    public void TaxClassificationAgreesAcrossReports(string action)
+    {
+        var tax = Row(action, -100);
+        var buy = Row("Buy", -2000, 1);
+        var dividend = Row("Reinvest Dividend", 1000);
+        Trade[] trades = [tax, buy, dividend];
+        var lines = DividendMerge.Rows(trades);
+        Assert.Equal(2, lines.Count);
+        Assert.Same(buy, Assert.Single(lines[0]));
+        Assert.Equal([dividend, tax], lines[1]);
+        Assert.True(ActivityFilter.Matches("股息扣税", action));
+        var report = LedgerReport.Filter(lines, t => t.Action == action);
+        var line = Assert.Single(report.Lines);
+        Assert.Equal(9m, line.Cash);
+        Assert.Equal(1m, line.Fee);
+        var book = new Book(trades);
+        Assert.Equal(9m, Assert.Single(BreakdownReport.Income(book)).Total);
+        Assert.Equal(-1m, BreakdownReport.ByType(book).Single(g => g.Key == "股息扣税").Total);
+    }
+
+    /// <summary>同日还有普通股息时不能确定税款归属。</summary>
+    [Fact]
+    public void AmbiguousTaxStaysSeparate()
+    {
+        Trade[] rows = [Row("Reinvest Dividend", 500), Row("Cash Dividend", 100), Row("NRA Tax", -10)];
+        var lines = DividendMerge.Rows(rows);
+        Assert.Equal(rows, lines.Select(line => Assert.Single(line)));
+    }
+
+    /// <summary>手工编辑仅保存变化项，空白删除原值。</summary>
+    [Fact]
+    public void HistoryChangesSkipUnchangedPrices()
+    {
+        var inputs = new Dictionary<string, string?> { ["A"] = "10.00", ["B"] = " ", ["C"] = "12" };
+        var changes = HistoryFill.Changes(Day, inputs, _ => 10m);
+        Assert.Equal(2, changes.Count);
+        Assert.Contains(("B", Day, null), changes);
+        Assert.Contains(("C", Day, 12m), changes);
+    }
+
+    /// <summary>同一持仓缺两个月的收盘价时按两项计，本月除外。</summary>
+    [Fact]
+    public void CountsMissingMonthsPerSymbol()
+    {
+        var count = HistoryFill.MissingCount([Row("Buy", -1000, 1)], Day.AddMonths(2), _ => _ => null);
+        Assert.Equal(2, count);
+    }
+
+    /// <summary>失败的报价及时间均不覆盖原记录。</summary>
+    [Fact]
+    public void FailedQuotesAreExcludedFromWrites()
+    {
+        var failed = new QuoteResult("B", 0, "", "超时");
+        var batch = QuoteUpdate.Collect([new QuoteResult("A", 10, "time", ""), failed]);
+        Assert.Equal("A", Assert.Single(batch.Prices).Key);
+        Assert.Equal("time", Assert.Single(batch.Times).Value);
+        Assert.Same(failed, Assert.Single(batch.Failed));
+    }
+
+    /// <summary>日志保留状态码，排除可能包含请求头和价格的原始文本。</summary>
+    [Fact]
+    public void FailureReasonDoesNotEchoRawMessages()
+    {
+        var error = new HttpRequestException("Bearer sample", null, System.Net.HttpStatusCode.Forbidden);
+        Assert.Equal("HTTP 403", Log.Reason(error));
+        Assert.Equal("FormatException", Log.Reason(new FormatException("123.45")));
+    }
+}

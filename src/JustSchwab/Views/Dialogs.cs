@@ -8,6 +8,7 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>交易录入与导入对话框。</summary>
 internal partial class MainWindow
 {
     /// <summary>
@@ -116,7 +117,7 @@ internal partial class MainWindow
         ];
         var action = new ComboBox
         {
-            ItemsSource = labels.Zip(options, (x, y) => x + "   " + y).ToArray(),
+            ItemsSource = labels.Zip(options, (label, option) => label + "   " + option),
             SelectedIndex = 0
         };
         Field("交易类型", action);
@@ -221,7 +222,7 @@ internal partial class MainWindow
         panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 400 });
         await Dialog("确认导入", panel, "导入所选", () =>
         {
-            var selected = added.Where((_, i) => checks[i].IsChecked == true).ToList();
+            List<Trade> selected = [.. added.Where((_, i) => checks[i].IsChecked == true)];
             if (selected.Count == 0 && fees.Count == 0)
             {
                 throw new Exception("未选中交易");

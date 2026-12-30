@@ -36,6 +36,10 @@ internal partial class Book
     /// <returns>持仓列表。</returns>
     public List<Position> OpenPositions() => [.. assets.Values.Where(p => p.qty != 0)];
 
+    /// <summary>税前股息，包括以再投资形式发放的股息。</summary>
+    public static bool Dividend(string action) =>
+        action is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div";
+
     /// <summary>
     /// 是否为股息的预扣税或境外税。
     /// </summary>
@@ -44,6 +48,7 @@ internal partial class Book
     public static bool DividendTax(string a) =>
         a is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
 
+    /// <summary>判断嘉信操作是否表示期权到期。</summary>
     public static bool Expiry(string a)
     {
         return a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
@@ -98,8 +103,8 @@ internal partial class Book
                 }
             }
 
-            var div = a is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div"
-                or "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest" || DividendTax(a);
+            var div = Dividend(a) || DividendTax(a)
+                      || a is "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest";
             var side = Side(a);
             var label = $"{t.Day:yyyy-MM-dd} {s} {a}";
             // 不认识的操作只影响现金，并记一条提示。
@@ -215,9 +220,11 @@ internal partial class Book
         }
     }
 
+    /// <summary>根据证券描述识别基金。</summary>
     [GeneratedRegex(@"\b(ETF|FUND|FUNDS|EXCHANGE TRADED FUND)\b", RegexOptions.IgnoreCase)]
     private static partial Regex FundNoteRegex();
 
+    /// <summary>根据发行人描述识别股票。</summary>
     [GeneratedRegex(@"\b(CORP|CLASS [A-Z]|INC|PBC|COMMON STOCK|PLC|LTD)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StockNoteRegex();
 }

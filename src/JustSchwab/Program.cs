@@ -36,6 +36,7 @@ internal class Program : Application
 
     private static readonly string FileName = Path.Combine(Root, "JustSchwab.sqlite");
 
+    /// <summary>初始化日志和账本，启动桌面应用。</summary>
     [STAThread]
     private static void Main(string[] args)
     {
@@ -56,8 +57,8 @@ internal class Program : Application
                 _ = new Book(rows);
                 using var db = new Store(FileName);
                 db.Save([], rows);
+                Log.Info($"自动导入成功：{rows.Count} 笔");
             }
-            Log.Info("数据导入成功");
         }
 
         // --init：只做上面的初始化，不打开界面。
@@ -82,12 +83,14 @@ internal class Program : Application
         }
     }
 
+    /// <summary>加载应用主题与样式。</summary>
     public override void Initialize()
     {
         Styles.Add(MainWindow.AppTheme());
         RequestedThemeVariant = MainWindow.StartupTheme();
     }
 
+    /// <summary>在桌面生命周期中创建主窗口。</summary>
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)

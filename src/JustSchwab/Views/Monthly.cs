@@ -52,7 +52,7 @@ internal partial class MainWindow
     private async Task FillHistory()
     {
         var wanted = HistoryFill.FindMissing(_rows, _today(), PriceAt);
-        var queries = wanted.Where(w => w.Ticker != null).ToList();
+        var queries = wanted.FindAll(w => w.Ticker != null);
         if (queries.Count == 0)
         {
             Log.Info($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
@@ -102,7 +102,7 @@ internal partial class MainWindow
     /// <param name="result">补齐的结果。</param>
     private void ShowFillResult(FillResult result)
     {
-        var left = Valuation.Months(_rows, _today()).Where(m => !m.Current).Sum(m => m.Missing(PriceAt(m)).Count);
+        var left = HistoryFill.MissingCount(_rows, _today(), PriceAt);
         Log.Info($"历史价格还缺 {left} 个");
         _fillStatus.Text = $"补齐 {result.Filled} 个价格"
                            + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
@@ -134,18 +134,8 @@ internal partial class MainWindow
 
         return Dialog($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
         {
-            // 只写改动过的项，避免把查询来的价格标成手记。
-            var changes = new List<(string, DateOnly, decimal?)>();
-            var savedPrice = PriceAt(month);
-            foreach (var (code, box) in inputs)
-            {
-                decimal? price = string.IsNullOrWhiteSpace(box.Text) ? null : Trade.Number(box.Text);
-                if (price != savedPrice(code))
-                {
-                    changes.Add((code, month.End, price));
-                }
-            }
-
+            var values = inputs.ToDictionary(input => input.Code, input => input.Box.Text);
+            var changes = HistoryFill.Changes(month.End, values, PriceAt(month));
             _db.SaveCloses(changes, "手记");
             Reload();
         });
@@ -177,7 +167,7 @@ internal partial class MainWindow
 
             table.Add(
             [
-                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.Realized + row.Income), F(row.Cash),
+                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.RealizedTotal), F(row.Cash),
                 F(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
             ]);
         }
@@ -217,7 +207,7 @@ internal partial class MainWindow
             return text;
         }
 
-        var button = Btn(text, () => EnterCloses(month));
+        var button = Btn(text, () => EnterCloses(month), operation: "编辑月末价格");
         button.FontSize = 14;
         button.Padding = new Thickness(4, 3);
         button.Background = Brushes.Transparent;

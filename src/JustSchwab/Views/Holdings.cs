@@ -5,6 +5,7 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>持仓表头和排序。</summary>
 internal partial class MainWindow
 {
     private string _sort = "市值";
@@ -33,10 +34,21 @@ internal partial class MainWindow
             "总盈亏" => h => h.Total,
             _ => h => h.Value
         };
-        // Unknown values stay at the bottom in both directions.
-        var known = holdings.OrderBy(h => key(h) == null);
-        return (_ascending ? known.ThenBy(key) : known.ThenByDescending(key))
-            .ThenBy(h => h.Position.code, StringComparer.Ordinal);
+        // 无论升降序，缺报价的行都排最后，同值按证券代码排序。
+        var rows = new List<HoldingRow>(holdings);
+        rows.Sort((left, right) =>
+        {
+            var a = key(left);
+            var b = key(right);
+            if (a.HasValue != b.HasValue)
+            {
+                return a.HasValue ? -1 : 1;
+            }
+
+            var order = _ascending ? Nullable.Compare(a, b) : Nullable.Compare(b, a);
+            return order != 0 ? order : string.CompareOrdinal(left.Position.code, right.Position.code);
+        });
+        return rows;
     }
 
     /// <summary>

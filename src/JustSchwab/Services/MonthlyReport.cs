@@ -24,7 +24,11 @@ internal record ReportRow(
     decimal? Fees,
     decimal? Value,
     double? Rate
-);
+)
+{
+    /// <summary>当期已实现交易盈亏和税后分配之和。</summary>
+    public decimal RealizedTotal => Realized + Income;
+}
 
 /// <summary>
 /// 计算月度汇总页的数字，不涉及界面。
@@ -61,13 +65,13 @@ internal static class MonthlyReport
             {
                 var value = month.Value(priceAt(month));
                 var start = previous.End == DateOnly.MinValue ? month.End.AddMonths(-1) : previous.End;
-                var trades = rows.Where(t => t.Day > start && t.Day <= month.End).ToList();
+                List<Trade> trades = [.. rows.Where(t => t.Day > start && t.Day <= month.End)];
                 block.Add(Row(month, false, previous with { End = start }, value, trades, today));
                 previous = new Opening(month.Book, value, month.End);
             }
 
             var yearStart = new DateOnly(year.Key - 1, 12, 31);
-            var yearTrades = rows.Where(t => t.Day.Year == year.Key).ToList();
+            List<Trade> yearTrades = [.. rows.Where(t => t.Day.Year == year.Key)];
             block.Add(Row(year.Last(), true, yearOpening with { End = yearStart }, previous.Value, yearTrades, today));
             block.Reverse();
             result.InsertRange(0, block);

@@ -33,8 +33,13 @@ internal static class Returns
             return null;
         }
 
-        return Solve(
-            [.. transfers.Select(t => ((today.DayNumber - t.Day.DayNumber) / DaysPerYear, (double)t.Cash))], value);
+        var moves = new List<Move>();
+        foreach (var transfer in transfers)
+        {
+            moves.Add(new Move(transfer.Day, transfer.Cash));
+        }
+
+        return Solve(moves, today, DaysPerYear, value);
     }
 
     /// <summary>
@@ -64,16 +69,21 @@ internal static class Returns
         }
 
         double length = end.DayNumber - moves.Min(m => m.Day).DayNumber;
-        return length <= 0
-            ? null
-            : Solve([.. moves.Select(m => ((end.DayNumber - m.Day.DayNumber) / length, (double)m.Amount))], endValue);
+        return length <= 0 ? null : Solve(moves, end, length, endValue);
     }
 
     /// <summary>
-    /// 求 r 使 Σ 金额 × (1 + r)^时间 = value。时间的单位决定 r 是哪段时间的收益率。
+    /// 求使各笔资金终值之和等于估值的收益率。年化按一年折算，区间收益按整个区间折算。
     /// </summary>
-    private static double? Solve(List<(double Time, double Amount)> flows, decimal value)
+    private static double? Solve(List<Move> moves, DateOnly end, double daysPerPeriod, decimal value)
     {
+        var flows = new List<(double Time, double Amount)>();
+        foreach (var move in moves)
+        {
+            var periods = (end.DayNumber - move.Day.DayNumber) / daysPerPeriod;
+            flows.Add((periods, (double)move.Amount));
+        }
+
         // x = ln(1 + r)，在 r 为 -99.9999% 到约 1,000,000 倍之间二分。
         double Gap(double x) => flows.Sum(f => f.Amount * Math.Exp(x * f.Time)) - (double)value;
 

@@ -12,6 +12,10 @@ namespace JustSchwab.Services;
 /// <param name="Error">失败原因；成功时为空。</param>
 internal record QuoteResult(string Code, decimal Price, string Time, string Error);
 
+/// <summary>仅成功的报价和对应时间可写入账本，未更新的持仓保留原值。</summary>
+internal record QuoteBatch(Dictionary<string, decimal> Prices, Dictionary<string, string> Times,
+    List<QuoteResult> Failed);
+
 /// <summary>
 /// 批量查询持仓报价，不涉及界面。
 /// </summary>
@@ -24,11 +28,33 @@ internal static class QuoteUpdate
     /// 并发查询报价，单个代码失败不影响其他代码。
     /// </summary>
     /// <param name="holdings">要查询的持仓。</param>
-    /// <returns>每个持仓一个结果。</returns>
-    public static async Task<QuoteResult[]> FetchAll(IReadOnlyList<Position> holdings)
+    /// <returns>可写入的报价和未更新的持仓。</returns>
+    public static async Task<QuoteBatch> FetchAll(IReadOnlyList<Position> holdings)
     {
         using var limit = new SemaphoreSlim(MaxParallel);
-        return await Task.WhenAll(holdings.Select(position => FetchOne(position, limit)));
+        var requests = holdings.Select(position => FetchOne(position, limit));
+        var results = await Task.WhenAll(requests);
+        return Collect(results);
+    }
+
+    /// <summary>按账本代码配对报价和时间，单独保留失败信息。</summary>
+    internal static QuoteBatch Collect(IEnumerable<QuoteResult> results)
+    {
+        var batch = new QuoteBatch(new(), new(), []);
+        foreach (var result in results)
+        {
+            if (result.Price > 0)
+            {
+                batch.Prices.Add(result.Code, result.Price);
+                batch.Times.Add(result.Code, result.Time);
+            }
+            else
+            {
+                batch.Failed.Add(result);
+            }
+        }
+
+        return batch;
     }
 
     /// <summary>
@@ -49,6 +75,7 @@ internal static class QuoteUpdate
             }
 
             var quote = await Market.Fetch(ticker);
+            Log.Info("Yahoo 报价查询成功：" + position.code);
             return new QuoteResult(position.code, quote.Price, Store.UtcText(quote.Time), "");
         }
         catch (Exception e)

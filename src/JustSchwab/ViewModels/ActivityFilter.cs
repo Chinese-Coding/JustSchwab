@@ -14,8 +14,8 @@ internal static class ActivityFilter
     {
         var kind = action switch
         {
-            "Cash Dividend" or "Qualified Dividend" or "Non-Qualified Div" or "Reinvest Dividend" => "分红",
-            "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid" => "股息扣税",
+            _ when Book.Dividend(action) => "分红",
+            _ when Book.DividendTax(action) => "股息扣税",
             "Reinvest Shares" => "再投资买入",
             "Buy" or "Buy to Cover" => "买入",
             "Sell" or "Sell Short" => "卖出",

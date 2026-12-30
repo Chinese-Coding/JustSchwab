@@ -5,6 +5,7 @@ using JustSchwab.Data;
 
 namespace JustSchwab.Views;
 
+/// <summary>主窗口的账本维护操作。</summary>
 internal partial class MainWindow
 {
     private static readonly FilePickerFileType BackupType = new("JustSchwab 备份") { Patterns = ["*.sqlite"] };
@@ -45,6 +46,7 @@ internal partial class MainWindow
         }
     }
 
+    /// <summary>选择导出位置并保存账本备份。</summary>
     private async Task ExportBackup()
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -65,6 +67,7 @@ internal partial class MainWindow
         await Message("导出完成", path + "\n\n文件包含全部账目，请妥善保管。");
     }
 
+    /// <summary>检查备份并在用户确认后恢复账本。</summary>
     private async Task RestoreBackup()
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -162,6 +165,7 @@ internal partial class MainWindow
             cancel: false);
     }
 
+    /// <summary>创建可自动换行的说明文字。</summary>
     private static TextBlock Wrapped(string text)
     {
         var block = Label(text, 13);

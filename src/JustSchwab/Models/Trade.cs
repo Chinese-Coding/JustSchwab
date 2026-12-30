@@ -123,28 +123,28 @@ internal partial record Trade(
     /// </summary>
     public static List<Trade> Read(string path)
     {
-        IEnumerable<Dictionary<string, string>> rows;
-        var json = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
-        if (json)
+        var trades = new List<Trade>();
+        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            rows =
-            [
-                .. doc.RootElement
-                    .GetProperty("BrokerageTransactions")
-                    .EnumerateArray()
-                    .Select(e => e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString().Trim()))
-            ];
+            var transactions = doc.RootElement.GetProperty("BrokerageTransactions");
+            foreach (var transaction in transactions.EnumerateArray())
+            {
+                var fields = new Dictionary<string, string>();
+                foreach (var field in transaction.EnumerateObject())
+                {
+                    fields.Add(field.Name, field.Value.ToString().Trim());
+                }
+
+                trades.Add(Parse(fields, "JSON"));
+            }
         }
         else
         {
-            rows = Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount");
-        }
-
-        var trades = new List<Trade>();
-        foreach (var row in rows)
-        {
-            trades.Add(Parse(row, json ? "JSON" : "CSV"));
+            foreach (var row in Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount"))
+            {
+                trades.Add(Parse(row, "CSV"));
+            }
         }
 
         // 先倒序再按日期稳定排序，使同一天内的交易顺序与文件中相反（嘉信文件是新的在前）。
@@ -183,16 +183,26 @@ internal partial record Trade(
         );
     }
 
+    /// <summary>手续费可能在后一次导入时补齐，因此不参与成交匹配。</summary>
+    private readonly record struct MatchKey(DateOnly Day, string Action, string Symbol, decimal Qty, long Cents);
+
+    private MatchKey Key => new(Day, Action, Symbol, Qty, Cents);
+
     /// <summary>
     /// 按次数匹配。文件中超出已有笔数的相同成交仍需入账。
     /// </summary>
     public static List<Trade> NewRows(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
     {
-        var counts = existing.CountBy(t => (t.Day, t.Action, t.Symbol, t.Qty, t.Cents)).ToDictionary();
+        var counts = new Dictionary<MatchKey, int>();
+        foreach (var trade in existing)
+        {
+            counts[trade.Key] = counts.GetValueOrDefault(trade.Key) + 1;
+        }
+
         var result = new List<Trade>();
         foreach (var t in incoming)
         {
-            var key = (t.Day, t.Action, t.Symbol, t.Qty, t.Cents);
+            var key = t.Key;
             if (counts.GetValueOrDefault(key) > 0)
             {
                 counts[key]--;
@@ -211,12 +221,22 @@ internal partial record Trade(
     /// </summary>
     public static List<Trade> FeeUpdates(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
     {
-        var matches = existing.GroupBy(t => (t.Day, t.Action, t.Symbol, t.Qty, t.Cents))
-            .ToDictionary(g => g.Key, g => new Queue<Trade>(g));
+        var matches = new Dictionary<MatchKey, Queue<Trade>>();
+        foreach (var trade in existing)
+        {
+            if (!matches.TryGetValue(trade.Key, out var queue))
+            {
+                queue = new Queue<Trade>();
+                matches.Add(trade.Key, queue);
+            }
+
+            queue.Enqueue(trade);
+        }
+
         var result = new List<Trade>();
         foreach (var t in incoming)
         {
-            if (matches.TryGetValue((t.Day, t.Action, t.Symbol, t.Qty, t.Cents), out var queue)
+            if (matches.TryGetValue(t.Key, out var queue)
                 && queue.TryDequeue(out var old) && old.Fee == null && t.Fee != null)
             {
                 result.Add(old with { Fee = t.Fee });
@@ -226,6 +246,7 @@ internal partial record Trade(
         return result;
     }
 
+    /// <summary>匹配证券代码中的连续空白。</summary>
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex();
 }

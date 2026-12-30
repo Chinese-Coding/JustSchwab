@@ -2,29 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using JustSchwab.Models;
 using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>汇总卡片的明细弹窗。</summary>
 internal partial class MainWindow
 {
-    /// <summary>
-    /// 收入明细里的分类名称。
-    /// </summary>
-    private static string IncomeType(Trade t)
-    {
-        return t.Action switch
-        {
-            "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div" => "税前股息",
-            "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid" => "股息扣税",
-            "Long Term Cap Gain" or "Short Term Cap Gain" => "资本利得分配",
-            "Service Fee" => "服务费",
-            "Promotional Award" => "奖励",
-            _ => "利息"
-        };
-    }
-
     /// <summary>
     /// Unknown actions keep Schwab's original wording.
     /// </summary>
@@ -50,8 +34,8 @@ internal partial class MainWindow
             "Non-Qualified Div" => "非合格股息",
             "Reinvest Dividend" => "再投资股息",
             "Reinvest Shares" => "再投资买入",
-            "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" => "预扣税",
             "Foreign Tax Paid" => "境外税",
+            _ when Book.DividendTax(action) => "预扣税",
             "Long Term Cap Gain" => "长期资本利得",
             "Short Term Cap Gain" => "短期资本利得",
             "Credit Interest" or "Bank Interest" => "利息",
@@ -103,9 +87,9 @@ internal partial class MainWindow
         body.Children.Add(help);
         if (income)
         {
-            foreach (var group in _book.distributions.GroupBy(IncomeType))
+            foreach (var group in BreakdownReport.ByType(_book))
             {
-                body.Children.Add(DetailLine(group.Key, group.Sum(t => t.Cash)));
+                body.Children.Add(DetailLine(group.Key, group.Total));
             }
         }
 
@@ -114,23 +98,23 @@ internal partial class MainWindow
         body.Children.Add(heading);
         if (income)
         {
-            foreach (var group in _book.distributions.AsEnumerable().Reverse().GroupBy(t => t.Symbol))
+            foreach (var group in BreakdownReport.Income(_book))
             {
                 var lines = new StackPanel();
-                foreach (var t in group)
+                foreach (var t in group.Items)
                 {
                     lines.Children.Add(DetailLine($"{t.Day:yyyy-MM-dd}   {ActionName(t.Action)}", t.Cash));
                 }
 
-                Section(group.Key, group.Sum(t => t.Cash), lines);
+                Section(group.Key, group.Total, lines);
             }
         }
         else
         {
-            foreach (var group in _book.closings.AsEnumerable().Reverse().GroupBy(c => c.Trade.Symbol))
+            foreach (var group in BreakdownReport.Closings(_book))
             {
                 var lines = new StackPanel { Spacing = 6 };
-                foreach (var c in group)
+                foreach (var c in group.Items)
                 {
                     var t = c.Trade;
                     lines.Children.Add(DetailLine(
@@ -138,7 +122,7 @@ internal partial class MainWindow
                         c.Gain));
                 }
 
-                Section(group.Key, group.Sum(c => c.Gain), lines);
+                Section(group.Key, group.Total, lines);
             }
         }
 
