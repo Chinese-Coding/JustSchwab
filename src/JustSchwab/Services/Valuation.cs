@@ -10,9 +10,7 @@ namespace JustSchwab.Services;
 /// <param name="IsCurrent">这个月是否还没过完；是则估值用当前报价。</param>
 internal record MonthBook(DateOnly End, Book Book, bool IsCurrent)
 {
-    /// <summary>
-    /// 月末仍有数量的持仓。
-    /// </summary>
+    /// <summary>月末仍有数量的持仓。</summary>
     public List<Position> Holdings => Book.GetOpenPositions();
 
     /// <summary>

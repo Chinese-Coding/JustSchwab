@@ -274,14 +274,12 @@ internal partial class MainWindow : Window
         _quoteTimes = _db.GetQuoteTimes();
         PopulateMonths();
         _summary.Children.Clear();
-        var summary = Portfolio.BuildSummary(_book, _prices, _today());
-        var missing = summary.Missing;
+        var (amountValue, profit, annualized, missing) = Portfolio.BuildSummary(_book, _prices, _today());
         var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.Issues.Count > 0 ? $"账本有 {_book.Issues.Count} 项待核对" : "";
-        Stat("账户估值", FormatAmount(summary.Value), hint: unknown);
-        Stat("累计总盈亏", FormatAmount(summary.Profit), true, hint: unknown);
-        var rate = summary.Annualized;
-        var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
-        Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
+        Stat("账户估值", FormatAmount(amountValue), hint: unknown);
+        Stat("累计总盈亏", FormatAmount(profit), true, hint: unknown);
+        var noRate = unknown != "" ? unknown : annualized == null ? "记录不足" : "";
+        Stat("年化收益率", annualized?.ToString("P2") ?? "—", true, hint: noRate);
         ToolTip.SetTip(_summary.Children[^1],
             $"资金加权年化收益率（XIRR）：按每笔出入金的日期和当前账户估值计算。首笔出入金不满 {Returns.MinimumDays} 天时不显示。");
         Stat("已实现交易盈亏", FormatAmount(_book.RealizedGain), true, false);
