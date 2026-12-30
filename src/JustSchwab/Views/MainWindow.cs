@@ -250,15 +250,12 @@ internal partial class MainWindow : Window
         _summary.Children.Clear();
         var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
         var missing = holdings.Count(p => !_prices.ContainsKey(p.code));
-        // 账户估值 = 流水现金 + 持仓市值。缺报价或有待核对项时不显示，避免给出错误数字。
-        decimal? total = missing > 0 || _book.issues.Count > 0
-            ? null
-            : _book.cash + holdings.Sum(p => p.Units * _prices[p.code]);
+        var total = Valuation.AccountValue(_book, code => _prices.TryGetValue(code, out var quote) ? quote : null);
         var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
         Stat("账户估值", F(total), hint: unknown);
         Stat("累计总盈亏", F(total - _book.net), true, hint: unknown);
         var today = _today();
-        double? rate = total is { } value ? Returns.Annualized(_book.transfers, value, today) : null;
+        var rate = total is { } value ? Returns.Annualized(_book.transfers, value, today) : null;
         var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
         Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
         ToolTip.SetTip(_summary.Children[^1],

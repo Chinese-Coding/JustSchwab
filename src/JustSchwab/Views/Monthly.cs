@@ -9,27 +9,27 @@ namespace JustSchwab.Views;
 // 月度汇总页：按月和自然年列出收支、期末估值和收益率，以及补齐、录入历史价格。
 internal partial class MainWindow
 {
-    // Massive 免费套餐每分钟 5 次请求。
+    /// <summary>Massive 免费套餐每分钟 5 次请求。</summary>
     private static readonly TimeSpan RequestGap = TimeSpan.FromSeconds(12.5);
 
-    // 取某个代码一段时间的日收盘价；测试时换成假数据。null 表示用 Massive。
+    /// <summary>取某个代码一段时间的日收盘价；测试时换成假数据。null 表示用 Massive。</summary>
     private readonly Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? _history;
 
     private Dictionary<(string, DateOnly), decimal> _closes = new();
     private Button? _fill;
     private readonly TextBlock _fillStatus = Label("", 12);
 
-    // 月末用的价格：本月用当前报价，过去的月份用历史收盘价。查不到返回 null。
-    private Func<string, decimal?> PriceAt(MonthBook month) => code =>
-    {
-        if (month.Current)
-        {
-            return _prices.TryGetValue(code, out var quote) ? quote : null;
-        }
+    /// <summary>
+    /// 某个月末的取价函数，数据来自内存里的报价和历史收盘价。
+    /// </summary>
+    /// <param name="month">要估值的月份。</param>
+    /// <returns>按代码取价的函数。</returns>
+    private Func<string, decimal?> PriceAt(MonthBook month) => Valuation.PriceAt(month, _prices, _closes);
 
-        return _closes.TryGetValue((code, month.End), out var close) ? close : null;
-    };
-
+    /// <summary>
+    /// “补齐历史价格”按钮，只创建一次。
+    /// </summary>
+    /// <returns>按钮控件。</returns>
     private Button FillButton()
     {
         if (_fill != null)
@@ -44,23 +44,16 @@ internal partial class MainWindow
         return _fill;
     }
 
-    // 只查缺少的（代码, 月末），查到一个代码就保存一个。价格必须来自当月最后一个交易日，否则留空待手填。
+    /// <summary>
+    /// 响应“补齐历史价格”：准备查询，显示进度和结果。查询和保存在 HistoryFill 里。
+    /// </summary>
     private async Task FillHistory()
     {
-        var wanted = Valuation.Months(_rows, _today())
-            // 先挑出不是本月的的 month
-            .Where(m => !m.Current)
-            // 挑选出那些没有价格股票, 并将其构造成 (Position, End) 的临时元组
-            .SelectMany(m => m.Missing(PriceAt(m)).Select(p => (p.kind, p.code, m.End)))
-            .GroupBy(x => x.code)
-            // 根据仓位的 code 进行分类, 获取到每个仓位的 code (内部表示码), ticker 查询表示码, 以及需要查询的日期
-            .Select(g => (Code: g.Key, Ticker: Market.Ticker(g.First().kind, g.First().code, true),
-                Ends: g.Select(x => x.End).ToList()))
-            .ToList();
-        // 挑选出那些可以被查询的请求
+        var wanted = HistoryFill.FindMissing(_rows, _today(), PriceAt);
         var queries = wanted.Where(w => w.Ticker != null).ToList();
         if (queries.Count == 0)
         {
+            Log.Info($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
             _fillStatus.Text = wanted.Count == 0 ? "没有缺少的历史价格" : "缺少的价格需要手填";
             return;
         }
@@ -73,64 +66,22 @@ internal partial class MainWindow
         }
 
         _fill!.IsEnabled = false;
-        var failed = new List<string>();
-        var filled = 0;
         try
         {
-            var from = queries.Min(q => q.Ends.Min()).AddDays(-10);
-            var to = queries.Max(q => q.Ends.Max());
             _fillStatus.Text = "正在查询交易日…";
-            // SPY 每个交易日都有成交，用它确定各月最后一个交易日，不用自己维护节假日表。
-            var lastDays = (await fetch("SPY", from, to)).Keys
-                .GroupBy(Valuation.MonthEnd)
-                .ToDictionary(g => g.Key, g => g.Max());
-            for (var i = 0; i < queries.Count && !_closed; i++)
-            {
-                var (code, ticker, ends) = queries[i];
-                if (_history == null)
-                {
-                    await Task.Delay(RequestGap);
-                }
-
-                if (_closed)
-                {
-                    break;
-                }
-
-                _fillStatus.Text = $"正在查询 {code}（{i + 1}/{queries.Count}）";
-                try
-                {
-                    var bars = await fetch(ticker!, ends.Min().AddDays(-10), ends.Max());
-                    if (_closed)
-                    {
-                        break;
-                    }
-
-                    var found = ends
-                        .Where(end => lastDays.TryGetValue(end, out var day) && bars.ContainsKey(day))
-                        .Select(end => (code, end, (decimal?)bars[lastDays[end]]))
-                        .ToList();
-                    _db.SaveCloses(found, "Massive");
-                    filled += found.Count;
-                }
-                catch (Exception e)
-                {
-                    Log.Error("历史价格查询失败：" + code, e);
-                    failed.Add(code + "  " + e.Message);
-                }
-            }
-
+            // 测试用的假数据不需要限速。
+            var result = await HistoryFill.Run(
+                _db, queries, fetch, _history == null ? RequestGap : TimeSpan.Zero,
+                () => _closed,
+                (code, number) => _fillStatus.Text = $"正在查询 {code}（{number}/{queries.Count}）"
+            );
             if (_closed)
             {
                 return;
             }
 
             Reload();
-            var left = Valuation.Months(_rows, _today()).Where(m => !m.Current).Sum(m => m.Missing(PriceAt(m)).Count);
-            _fillStatus.Text = $"补齐 {filled} 个价格"
-                               + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
-                               + (failed.Count > 0 ? $"；{failed.Count} 个代码查询失败" : "");
-            ToolTip.SetTip(_fillStatus, failed.Count > 0 ? string.Join("\n", failed) : null);
+            ShowFillResult(result);
         }
         catch (Exception)
         {
@@ -143,7 +94,25 @@ internal partial class MainWindow
         }
     }
 
-    // 查看、录入或修改某个月末的持仓价格。清空输入框会删除已保存的价格。
+    /// <summary>
+    /// 显示补齐结果和还缺的价格个数。
+    /// </summary>
+    /// <param name="result">补齐的结果。</param>
+    private void ShowFillResult(FillResult result)
+    {
+        var left = Valuation.Months(_rows, _today()).Where(m => !m.Current).Sum(m => m.Missing(PriceAt(m)).Count);
+        Log.Info($"历史价格还缺 {left} 个");
+        _fillStatus.Text = $"补齐 {result.Filled} 个价格"
+                           + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
+                           + (result.Failed.Count > 0 ? $"；{result.Failed.Count} 个代码查询失败" : "");
+        ToolTip.SetTip(_fillStatus, result.Failed.Count > 0 ? string.Join("\n", result.Failed) : null);
+    }
+
+    /// <summary>
+    /// 查看、录入或修改某个月末的持仓价格。清空输入框会删除已保存的价格。
+    /// </summary>
+    /// <param name="month">要录入价格的月份。</param>
+    /// <returns>弹窗关闭时完成的任务。</returns>
     private Task EnterCloses(MonthBook month)
     {
         var form = new StackPanel { Spacing = 10 };
@@ -174,57 +143,45 @@ internal partial class MainWindow
         });
     }
 
-    // 表格行：每年一行合计，下面是这一年的各月，新的在前。
+    /// <summary>
+    /// 把 MonthlyReport 算出的数字变成表格单元格。
+    /// </summary>
+    /// <returns>每行的单元格，文字或控件。</returns>
     private List<object[]> MonthlyRows()
     {
-        var result = new List<object[]>();
-        var months = Valuation.Months(_rows, _today());
-        var previous = (Book: new Book([]), Value: (decimal?)0m, End: DateOnly.MinValue);
-        foreach (var year in months.GroupBy(m => m.End.Year))
+        var table = new List<object[]>();
+        foreach (var row in MonthlyReport.Build(_rows, _today(), PriceAt))
         {
-            var opening = previous;
-            var block = new List<object[]>();
-            foreach (var m in year)
+            Control name;
+            object valueCell;
+            if (row.IsYear)
             {
-                var value = m.Value(PriceAt(m));
-                var start = previous.End == DateOnly.MinValue ? m.End.AddMonths(-1) : previous.End;
-                block.Add(Row(MonthLink(m), m, previous.Book, previous.Value, start, value, EstimateCell(m, value),
-                    _rows.Where(t => t.Day > start && t.Day <= m.End)));
-                previous = (m.Book, value, m.End);
+                var title = Label($"{row.Month.End.Year} 全年");
+                title.FontWeight = FontWeight.Bold;
+                name = title;
+                valueCell = F(row.Value);
+            }
+            else
+            {
+                name = MonthLink(row.Month);
+                valueCell = EstimateCell(row.Month, row.Value);
             }
 
-            var last = year.Last();
-            var yearStart = new DateOnly(year.Key - 1, 12, 31);
-            var title = Label($"{year.Key} 全年");
-            title.FontWeight = FontWeight.Bold;
-            block.Add(Row(title, last, opening.Book, opening.Value, yearStart, previous.Value, F(previous.Value),
-                _rows.Where(t => t.Day.Year == year.Key)));
-            block.Reverse();
-            result.InsertRange(0, block);
-        }
-
-        return result;
-
-        object[] Row(Control name, MonthBook m, Book before, decimal? startValue, DateOnly start, decimal? endValue,
-            object valueCell, IEnumerable<Trade> trades)
-        {
-            var period = trades.ToList();
-            var next = m.Book;
-            var end = m.Current ? _today() : m.End;
-            var rate = startValue is { } a && endValue is { } b
-                ? Returns.Period(next.transfers, a, b, start, end)
-                : null;
-            return
+            table.Add(
             [
-                name, F(next.net - before.net), F(next.real - before.real), F(next.income - before.income),
-                F(next.real + next.income - before.real - before.income), F(next.cash),
-                // 一笔手续费记录都没有时显示“—”，避免误读为零。
-                period.All(t => t.Fee == null) ? "—" : F(period.Sum(t => t.Fee ?? 0) / 100m),
-                valueCell, rate?.ToString("P2") ?? "—"
-            ];
+                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.Realized + row.Income), F(row.Cash),
+                F(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
+            ]);
         }
+
+        return table;
     }
 
+    /// <summary>
+    /// 跳到交易流水页并按月份过滤的链接。
+    /// </summary>
+    /// <param name="month">链接对应的月份。</param>
+    /// <returns>按钮控件。</returns>
     private Button MonthLink(MonthBook month)
     {
         var key = month.End.ToString("yyyy-MM");
@@ -237,7 +194,12 @@ internal partial class MainWindow
         return jump;
     }
 
-    // 过去月份的估值可以点开录入价格；本月用当前报价，在持仓页修改。
+    /// <summary>
+    /// “月末估值”单元格。过去的月份可以点开录入价格；本月用当前报价，在持仓页修改。
+    /// </summary>
+    /// <param name="month">单元格对应的月份。</param>
+    /// <param name="value">月末估值。</param>
+    /// <returns>文字或按钮。</returns>
     private object EstimateCell(MonthBook month, decimal? value)
     {
         var missing = month.Missing(PriceAt(month)).Count;
