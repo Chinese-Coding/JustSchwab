@@ -160,4 +160,60 @@ public class StoreTests
         Assert.Throws<FormatException>(() => db.Save(before, [trade, invalid]));
         Assert.Equal(before, db.Load());
     }
+
+    [Fact]
+    public void ReplacingQuotesAndCategoriesOnlyAuditsChanges()
+    {
+        using var db = new Store(":memory:");
+        var prices = new Dictionary<string, decimal> { ["ABC"] = 12.34567890123456789m };
+        db.Save([], [], prices: prices);
+        db.Save([], [], prices: prices);
+        Assert.Equal(prices, db.Prices());
+        db.SetCategory("ABC", "基金");
+        db.SetCategory("ABC", "基金");
+        db.SetCategory("ABC", "股票");
+        db.SetCategory("ABC", "自动识别");
+
+        var audit = db.Audit();
+        Assert.Single(audit, a => a.Action == "设置报价");
+        Assert.Equal(2, audit.Count(a => a.Action == "设置分类"));
+        Assert.Equal("删除分类", Assert.Single(db.Audit(1)).Action);
+        Assert.All(audit, a => Assert.Equal(DateTimeKind.Utc, a.AtUtc.Kind));
+    }
+
+    [Fact]
+    public void StaleWindowCannotOverwriteNewTrades()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var first = new Store(path);
+            using var second = new Store(path);
+            var stale = second.Load();
+            var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
+            first.Save([], [trade]);
+            Assert.Throws<Exception>(() => second.Save(stale, [trade]));
+            var current = second.Load();
+            second.Save(current, [], remove: Assert.Single(current).Id);
+            Assert.Empty(first.Load());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void UndoKeepsManualEntriesAndClearPreservesQuotes()
+    {
+        using var db = new Store(":memory:");
+        var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "JSON");
+        db.Save([], [trade, trade, trade with { Source = "手记" }],
+            prices: new Dictionary<string, decimal> { ["ABC"] = 10 });
+        db.UndoImport(db.Load());
+        Assert.Equal("手记", Assert.Single(db.Load()).Source);
+        db.Clear(db.Load());
+        Assert.Empty(db.Load());
+        Assert.Equal(10, db.Prices()["ABC"]);
+    }
 }

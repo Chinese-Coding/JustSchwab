@@ -66,6 +66,8 @@ dotnet run --project src/JustSchwab
 
 Linux 需要系统库 `libsqlite3.so.0`，桌面应用需要图形环境。
 
+账本通过 EF Core 访问 SQLite。表结构和审计触发器由 `Data/Schema.sql` 管理，升级逻辑在 `Store` 中。报价、分类和历史收盘价保留 SQLite 的 `INSERT OR REPLACE`，以沿用现有触发器的审计规则。Windows 单文件发布关闭代码裁剪，保留 EF Core 运行时需要的类型和成员。
+
 - `src/JustSchwab` 包含交易和持仓模型、SQLite 数据访问、核算与行情服务以及界面和筛选逻辑。
 - `tests/JustSchwab.Tests` 包含账本、数据库、行情和界面测试。界面测试使用 Avalonia Headless 和内存数据库，无需图形桌面、个人流水或联网行情。只运行界面测试可用 `dotnet test --filter FullyQualifiedName~MainWindowTests`。
 - `references` 存放原 Python 脚本和本地 Wealthfolio 参考源码，不参与编译。

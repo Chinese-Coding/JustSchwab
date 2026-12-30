@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace JustSchwab.Data;
 
@@ -18,7 +19,7 @@ internal class Store : IDisposable
 {
     private readonly SqliteConnection _db;
 
-    public string DataSource => _db.DataSource;
+    public string DataSource { get; }
 
     /// <summary>
     /// 库里统一的时间写法：UTC，末尾的 Z 表示 UTC。
@@ -47,6 +48,8 @@ internal class Store : IDisposable
     {
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
         _db.Open();
+        // SQLite 打开内存库后返回的文件名为空，保留内存标识以跳过自动备份。
+        DataSource = file == ":memory:" ? file : _db.DataSource;
         var upgrade = NeedsFeeColumn();
         if (upgrade)
         {
@@ -109,19 +112,10 @@ internal class Store : IDisposable
     /// </summary>
     public List<AuditEntry> Audit(int limit = 500)
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT at,action,detail FROM audit ORDER BY at DESC,id DESC LIMIT $limit";
-        c.Parameters.AddWithValue("$limit", limit);
-        using var r = c.ExecuteReader();
-        var entries = new List<AuditEntry>();
-        while (r.Read())
-        {
-            var at = DateTime.Parse(r.GetString(0), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
-            entries.Add(new AuditEntry(at, r.GetString(1), r.GetString(2)));
-        }
-
-        return entries;
+        using var db = new LedgerContext(_db);
+        return db.Audit.OrderByDescending(a => a.AtUtc)
+            .ThenByDescending(a => EF.Property<long>(a, "id"))
+            .Take(limit).ToList();
     }
 
     /// <summary>
@@ -130,7 +124,7 @@ internal class Store : IDisposable
     public void Export(string path)
     {
         var target = Path.GetFullPath(path);
-        if (_db.DataSource != ":memory:" && target == Path.GetFullPath(_db.DataSource))
+        if (DataSource != ":memory:" && target == Path.GetFullPath(DataSource))
         {
             throw new Exception("不能导出到正在使用的账本文件");
         }
@@ -216,16 +210,8 @@ internal class Store : IDisposable
     /// </summary>
     public Dictionary<(string, DateOnly), decimal> Closes()
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT symbol,day,price FROM closes";
-        using var r = c.ExecuteReader();
-        var closes = new Dictionary<(string, DateOnly), decimal>();
-        while (r.Read())
-        {
-            closes[(r.GetString(0), DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"))] = r.GetDecimal(2);
-        }
-
-        return closes;
+        using var db = new LedgerContext(_db);
+        return db.Closes.ToDictionary(c => (c.Symbol, c.Day), c => c.Price);
     }
 
     /// <summary>
@@ -234,6 +220,7 @@ internal class Store : IDisposable
     public void SaveCloses(IEnumerable<(string Symbol, DateOnly Day, decimal? Price)> closes, string source)
     {
         using var tx = _db.BeginTransaction();
+        using var db = new LedgerContext(_db, tx);
         // 日志只记代码和日期，不记价格；提交成功后才写。
         var changes = new List<string>();
         foreach (var (symbol, day, price) in closes)
@@ -241,7 +228,7 @@ internal class Store : IDisposable
             var date = day.ToString("yyyy-MM-dd");
             if (price is not { } value)
             {
-                Execute("DELETE FROM closes WHERE symbol=$p0 AND day=$p1", tx, symbol, date);
+                db.Closes.Where(c => c.Symbol == symbol && c.Day == day).ExecuteDelete();
             }
             else if (value < 0)
             {
@@ -249,7 +236,9 @@ internal class Store : IDisposable
             }
             else
             {
-                Execute("INSERT OR REPLACE INTO closes VALUES($p0,$p1,$p2,$p3)", tx, symbol, date, value, source);
+                // 手记价格的审计依赖 INSERT 触发器。
+                db.Database.ExecuteSql(
+                    $"INSERT OR REPLACE INTO closes(symbol,day,price,source) VALUES({symbol},{day},{value},{source})");
             }
 
             changes.Add($"历史价格已{(price == null ? "删除" : "保存")}：{symbol} {date}（{source}）");
@@ -271,7 +260,8 @@ internal class Store : IDisposable
         using var tx = _db.BeginTransaction();
         CheckCurrent(current, tx);
         Record("清空交易", $"{current.Count} 笔，备份 {backup}", tx);
-        Execute("DELETE FROM trades", tx);
+        using var db = new LedgerContext(_db, tx);
+        db.Trades.ExecuteDelete();
         tx.Commit();
         Log.Info($"清空交易：{current.Count} 笔，备份 {backup}");
         return backup;
@@ -311,10 +301,9 @@ internal class Store : IDisposable
         using var tx = _db.BeginTransaction();
         CheckCurrent(current, tx);
         Record("撤销导入", $"{batch.Count} 笔，备份 {backup}", tx);
-        foreach (var t in batch)
-        {
-            Execute("DELETE FROM trades WHERE id=$p0", tx, t.Id);
-        }
+        using var db = new LedgerContext(_db, tx);
+        var ids = batch.ConvertAll(t => t.Id);
+        db.Trades.Where(t => EF.Parameter(ids).Contains(t.Id)).ExecuteDelete();
 
         tx.Commit();
         Log.Info($"撤销导入：{batch.Count} 笔，备份 {backup}");
@@ -379,12 +368,12 @@ internal class Store : IDisposable
     /// </summary>
     private string AutoBackup(string reason)
     {
-        if (_db.DataSource == ":memory:")
+        if (DataSource == ":memory:")
         {
             return "（内存账本，未备份）";
         }
 
-        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_db.DataSource))!, "backups");
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DataSource))!, "backups");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"{reason}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.sqlite");
         Export(path);
@@ -425,8 +414,9 @@ internal class Store : IDisposable
     /// <param name="tx">所在事务，可为空。</param>
     private void Record(string action, string detail, SqliteTransaction? tx = null)
     {
-        Execute("INSERT INTO audit(at,action,detail) VALUES(strftime('%Y-%m-%d %H:%M:%fZ','now'),$p0,$p1)", tx,
-            action, detail);
+        using var db = new LedgerContext(_db, tx);
+        db.Audit.Add(new AuditEntry(DateTime.UtcNow, action, detail));
+        db.SaveChanges();
     }
 
     /// <summary>
@@ -445,14 +435,12 @@ internal class Store : IDisposable
     /// </summary>
     public void ApplyCategories(Book book)
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT symbol,kind FROM categories";
-        using var r = c.ExecuteReader();
-        while (r.Read())
+        using var db = new LedgerContext(_db);
+        foreach (var category in db.Categories)
         {
-            if (book.Assets.TryGetValue(r.GetString(0), out var p) && p.Kind is "股票" or "基金" or "未分类")
+            if (book.Assets.TryGetValue(category.Symbol, out var p) && p.Kind is "股票" or "基金" or "未分类")
             {
-                p.Kind = r.GetString(1);
+                p.Kind = category.Kind;
             }
         }
     }
@@ -462,17 +450,17 @@ internal class Store : IDisposable
     /// </summary>
     public void SetCategory(string symbol, string kind)
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = kind == "自动识别"
-            ? "DELETE FROM categories WHERE symbol=$symbol"
-            : "INSERT OR REPLACE INTO categories VALUES($symbol,$kind)";
-        c.Parameters.AddWithValue("$symbol", symbol);
-        if (kind != "自动识别")
+        using var db = new LedgerContext(_db);
+        if (kind == "自动识别")
         {
-            c.Parameters.AddWithValue("$kind", kind);
+            db.Categories.Where(c => c.Symbol == symbol).ExecuteDelete();
+        }
+        else
+        {
+            // 与报价一样，INSERT 触发器只记录实际变化。
+            db.Database.ExecuteSql($"INSERT OR REPLACE INTO categories(symbol,kind) VALUES({symbol},{kind})");
         }
 
-        c.ExecuteNonQuery();
         Log.Info($"类别已设置：{symbol} {kind}");
     }
 
@@ -481,32 +469,8 @@ internal class Store : IDisposable
     /// </summary>
     public List<Trade> Load(SqliteTransaction? tx = null)
     {
-        using var c = _db.CreateCommand();
-        c.Transaction = tx;
-        c.CommandText =
-            "SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,fee FROM trades ORDER BY day,id";
-        using var r = c.ExecuteReader();
-        var rows = new List<Trade>();
-        while (r.Read())
-        {
-            rows.Add(new Trade(
-                DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"),
-                r.GetString(2),
-                r.GetString(3),
-                r.GetDecimal(4),
-                r.GetDecimal(5),
-                r.GetInt64(6),
-                r.GetString(7),
-                r.GetString(8),
-                r.GetInt64(0),
-                r.IsDBNull(9)
-                    ? null
-                    : DateTimeOffset.Parse(r.GetString(9), CultureInfo.InvariantCulture),
-                r.IsDBNull(10) ? null : r.GetInt64(10))
-            );
-        }
-
-        return rows;
+        using var db = new LedgerContext(_db, tx);
+        return db.Trades.OrderBy(t => t.Day).ThenBy(t => t.Id).ToList();
     }
 
     /// <summary>
@@ -514,16 +478,8 @@ internal class Store : IDisposable
     /// </summary>
     public Dictionary<string, decimal> Prices()
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT symbol,price FROM quotes";
-        using var r = c.ExecuteReader();
-        var prices = new Dictionary<string, decimal>();
-        while (r.Read())
-        {
-            prices[r.GetString(0)] = r.GetDecimal(1);
-        }
-
-        return prices;
+        using var db = new LedgerContext(_db);
+        return db.Quotes.ToDictionary(q => q.Symbol, q => q.Price);
     }
 
     /// <summary>
@@ -531,16 +487,8 @@ internal class Store : IDisposable
     /// </summary>
     public Dictionary<string, string> QuoteTimes()
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT symbol,updated FROM quotes";
-        using var r = c.ExecuteReader();
-        var times = new Dictionary<string, string>();
-        while (r.Read())
-        {
-            times[r.GetString(0)] = r.GetString(1);
-        }
-
-        return times;
+        using var db = new LedgerContext(_db);
+        return db.Quotes.ToDictionary(q => q.Symbol, q => q.Updated);
     }
 
     /// <summary>
@@ -554,24 +502,27 @@ internal class Store : IDisposable
         using var tx = _db.BeginTransaction();
         CheckCurrent(current, tx);
 
+        using var db = new LedgerContext(_db, tx);
         if (remove != 0)
         {
-            Run("DELETE FROM trades WHERE id=$p0", remove);
+            db.Trades.Where(t => t.Id == remove).ExecuteDelete();
         }
 
-        foreach (var t in fees ?? [])
+        foreach (var trade in fees ?? [])
         {
-            Run("UPDATE trades SET fee=$p0 WHERE id=$p1 AND fee IS NULL", t.Fee!.Value, t.Id);
+            var fee = trade.Fee!.Value;
+            db.Trades.Where(t => t.Id == trade.Id && t.Fee == null)
+                .ExecuteUpdate(update => update.SetProperty(t => t.Fee, fee));
         }
 
-        var added = UtcText(DateTimeOffset.UtcNow);
-        foreach (var t in additions)
+        // 同批交易共用时间。复制后再入库，避免生成的主键改动界面上的原记录。
+        var added = DateTimeOffset.UtcNow;
+        foreach (var trade in additions)
         {
-            Run(
-                "INSERT INTO trades(day,action,symbol,qty,price,cents,note,source,added_utc,fee) VALUES($p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8,$p9)",
-                t.Day.ToString("yyyy-MM-dd"), t.Action, t.Symbol, t.Qty, t.Price, t.Cents, t.Note, t.Source, added,
-                (object?)t.Fee ?? DBNull.Value);
+            db.Trades.Add(trade with { Id = 0, Added = added });
         }
+
+        db.SaveChanges();
 
         if (prices != null)
         {
@@ -582,8 +533,9 @@ internal class Store : IDisposable
                     throw new Exception("报价不能为负");
                 }
 
-                Run("INSERT OR REPLACE INTO quotes VALUES($p0,$p1,$p2)", s, v,
-                    timestamps?[s] ?? UtcText(DateTimeOffset.UtcNow));
+                var updated = timestamps?[s] ?? UtcText(DateTimeOffset.UtcNow);
+                db.Database.ExecuteSql(
+                    $"INSERT OR REPLACE INTO quotes(symbol,price,updated) VALUES({s},{v},{updated})");
             }
         }
 
@@ -591,12 +543,6 @@ internal class Store : IDisposable
         tx.Commit();
         Log.Info(
             $"账本已保存：新增 {additions.Count}，删除 {(remove != 0 ? 1 : 0)}，补填手续费 {fees?.Count ?? 0}，报价 {prices?.Count ?? 0}");
-        return;
-
-        void Run(string sql, params object[] args)
-        {
-            Execute(sql, tx, args);
-        }
     }
 
     /// <summary>释放账本连接。</summary>
