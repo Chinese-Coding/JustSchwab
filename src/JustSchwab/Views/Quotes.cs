@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using JustSchwab.Services;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -34,11 +35,11 @@ internal partial class MainWindow
                     await File.WriteAllTextAsync(Offline, "");
                 }
 
-                Log.Information("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
+                _logger.LogInformation("启动时更新报价：{Status}", auto.IsChecked == true ? "开启" : "关闭");
             }
             catch (Exception ex)
             {
-                Log.Error("无法保存行情偏好", ex);
+                _logger.LogFailure("无法保存行情偏好", ex);
                 await ShowMessageAsync("无法保存行情偏好", ex.Message);
             }
         };
@@ -84,10 +85,10 @@ internal partial class MainWindow
         _quoteStatus.Text = "正在查询 Yahoo Finance…";
         var snapshot = _rows;
         var holdings = _book.GetOpenPositions();
-        Log.Information($"开始更新报价：{holdings.Count} 项持仓");
+        _logger.LogInformation("开始更新报价：{Count} 项持仓", holdings.Count);
         try
         {
-            var (decimals, dictionary, bad) = await QuoteUpdate.FetchAllAsync(holdings);
+            var (decimals, dictionary, bad) = await _quoteUpdate.FetchAllAsync(holdings);
             if (_closed)
             {
                 return;
@@ -96,7 +97,7 @@ internal partial class MainWindow
             // 查询期间账本被重新加载过，这次结果作废。
             if (snapshot != _rows)
             {
-                Log.Warning("报价结果作废：查询期间账本有变动");
+                _logger.LogWarning("报价结果作废：查询期间账本有变动");
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";
                 return;
             }
@@ -107,11 +108,11 @@ internal partial class MainWindow
                 Reload();
             }
 
-            Log.Information($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
+            _logger.LogInformation("报价更新结束：成功 {Succeeded}，未更新 {Failed}", decimals.Count, bad.Count);
             var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
-                Log.Warning("未更新的代码：" + failedCodes);
+                _logger.LogWarning("未更新的代码：{Symbols}", failedCodes);
             }
 
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {decimals.Count}/{holdings.Count} 项，报价可能延迟"
@@ -122,7 +123,7 @@ internal partial class MainWindow
         }
         catch (Exception ex)
         {
-            Log.Error("报价更新失败", ex);
+            _logger.LogFailure("报价更新失败", ex);
             _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message;
         }
         finally

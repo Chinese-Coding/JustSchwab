@@ -62,23 +62,24 @@ public class MainWindowTests
     private sealed class Screen : IDisposable
     {
         private readonly TempLedger _ledger = new();
+        private readonly Store _store;
         public readonly MainWindow Window;
 
         public Screen(bool empty = false, Dictionary<string, decimal>? prices = null,
             Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
         {
-            var store = new Store(_ledger.FileName);
+            _store = TestServices.OpenStore(_ledger.FileName);
             if (!empty)
             {
-                store.Save(Sample());
+                _store.Save(Sample());
             }
 
             if (prices != null)
             {
-                store.Save([], prices: prices);
+                _store.Save([], prices: prices);
             }
 
-            Window = new MainWindow(store, false, () => new DateOnly(2026, 12, 29), history);
+            Window = TestServices.CreateWindow(_store, () => new DateOnly(2026, 12, 29), history);
             Window.Show();
             Window.UpdateLayout();
         }
@@ -114,6 +115,7 @@ public class MainWindowTests
         public void Dispose()
         {
             Window.Close();
+            _store.Dispose();
             _ledger.Dispose();
         }
     }
@@ -294,13 +296,13 @@ public class MainWindowTests
     public void ReinvestedDividendAndTaxShowAsOneRowUntilToggledOff()
     {
         using var ledger = new TempLedger();
-        var store = new Store(ledger.FileName);
+        using var store = TestServices.OpenStore(ledger.FileName);
         var day = new DateOnly(2026, 1, 5);
         store.Save([
             new Trade(day, "Reinvest Dividend", "ABC", 0, 0, 1000, "", "CSV"),
             new Trade(day, "NRA Tax Adj", "ABC", 0, 0, -100, "", "CSV")
         ]);
-        var window = new MainWindow(store, false);
+        var window = TestServices.CreateWindow(store);
         window.Show();
         try
         {

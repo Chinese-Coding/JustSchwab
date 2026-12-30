@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using JustSchwab.Services;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -15,7 +16,7 @@ internal static class AppFolders
     public static string Logs => Path.Combine(Program.Root, "logs");
 
     /// <summary>交给系统文件管理器打开目录。失败时提供可手动打开的路径。</summary>
-    public static async Task OpenAsync(Window window, string path)
+    public static async Task OpenAsync(Window window, string path, ILogger logger)
     {
         try
         {
@@ -26,14 +27,14 @@ internal static class AppFolders
         }
         catch (Exception e)
         {
-            Log.Error("打开文件夹失败", e);
+            logger.LogFailure("打开文件夹失败", e);
         }
 
         throw new IOException("无法启动文件管理器，请手动打开：\n" + path);
     }
 
     /// <summary>旧库无法进入主窗口时仍可定位账本与日志。</summary>
-    public static Window CreateIncompatibleLedgerWindow(string file)
+    public static Window CreateIncompatibleLedgerWindow(string file, ILogger logger)
     {
         var window = new Window
         {
@@ -80,7 +81,7 @@ internal static class AppFolders
                 error.IsVisible = false;
                 try
                 {
-                    await OpenAsync(window, path);
+                    await OpenAsync(window, path, logger);
                 }
                 catch (IOException e)
                 {

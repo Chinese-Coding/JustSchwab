@@ -10,6 +10,7 @@ using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using JustSchwab.ViewModels;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -20,6 +21,9 @@ namespace JustSchwab.Views;
 /// </summary>
 internal partial class MainWindow : Window
 {
+    private readonly ILogger<MainWindow> _logger;
+    private readonly QuoteUpdate _quoteUpdate;
+    private readonly HistoryFill _historyFill;
     private readonly Store _db;
     private readonly Func<DateOnly> _today;
 
@@ -128,7 +132,7 @@ internal partial class MainWindow : Window
             catch (Exception e)
             {
                 // 报价和估值按钮的标题可能是实际价格或金额。
-                Log.Error("操作未完成：" + (operation ?? title), e);
+                _logger.LogFailure($"操作未完成：{operation ?? title}", e);
                 await ShowMessageAsync("操作未完成", e.Message);
             }
         };
@@ -157,9 +161,13 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
     /// </summary>
-    public MainWindow(Store store, bool? updateOnStartup = null, Func<DateOnly>? today = null,
+    public MainWindow(Store store, ILogger<MainWindow> logger, QuoteUpdate quoteUpdate, HistoryFill historyFill,
+        bool? updateOnStartup = null, Func<DateOnly>? today = null,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
     {
+        _logger = logger;
+        _quoteUpdate = quoteUpdate;
+        _historyFill = historyFill;
         _db = store;
         _today = today ?? Market.GetCurrentMarketDate;
         _history = history;
@@ -241,7 +249,6 @@ internal partial class MainWindow : Window
         _group.SelectionChanged += (_, _) => GoToFirstPage();
         _activity.SelectionChanged += (_, _) => GoToFirstPage();
         _merge.IsCheckedChanged += (_, _) => GoToFirstPage();
-        Closed += (_, _) => _db.Dispose();
         Reload();
     }
 

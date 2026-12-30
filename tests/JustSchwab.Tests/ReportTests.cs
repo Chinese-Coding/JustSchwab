@@ -135,7 +135,7 @@ public class ReportTests
     public void FailureReasonDoesNotEchoRawMessages()
     {
         var error = new HttpRequestException("Bearer sample", null, System.Net.HttpStatusCode.Forbidden);
-        Assert.Equal("HTTP 403", Log.GetErrorReason(error));
-        Assert.Equal("FormatException", Log.GetErrorReason(new FormatException("123.45")));
+        Assert.Equal("HTTP 403", LoggerExtensions.GetErrorReason(error));
+        Assert.Equal("FormatException", LoggerExtensions.GetErrorReason(new FormatException("123.45")));
     }
 }

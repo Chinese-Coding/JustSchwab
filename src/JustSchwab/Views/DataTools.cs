@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using JustSchwab.Data;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
@@ -25,8 +26,8 @@ internal partial class MainWindow
         Item("撤销上次导入…", UndoImportAsync);
         Item("清空交易…", ClearTradesAsync);
         menu.Items.Add(new Separator());
-        Item(AppFolders.LedgerLabel, () => AppFolders.OpenAsync(this, Program.Root));
-        Item(AppFolders.LogsLabel, () => AppFolders.OpenAsync(this, AppFolders.Logs));
+        Item(AppFolders.LedgerLabel, () => AppFolders.OpenAsync(this, Program.Root, _logger));
+        Item(AppFolders.LogsLabel, () => AppFolders.OpenAsync(this, AppFolders.Logs, _logger));
         button.Flyout = menu;
         return button;
 
@@ -41,7 +42,7 @@ internal partial class MainWindow
                 }
                 catch (Exception e)
                 {
-                    Services.Log.Error("操作未完成：" + title, e);
+                    _logger.LogFailure($"操作未完成：{title}", e);
                     await ShowMessageAsync("操作未完成", e.Message);
                 }
             };

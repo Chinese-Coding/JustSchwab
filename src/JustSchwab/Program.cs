@@ -1,16 +1,23 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using JustSchwab.Data;
 using JustSchwab.Services;
 using JustSchwab.Views;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Serilog;
 
 namespace JustSchwab;
 
 /// <summary>
-/// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
+/// 程序入口。锁定账本后初始化日志和全局异常处理，再启动桌面应用。
 /// </summary>
-internal class Program : Application
+internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) : Application
 {
+    // 限制单文件大小，保留近一个月的排障记录。
+    private const int MaxFileBytes = 5 * 1024 * 1024;
+    private const int RetentionDays = 30;
     public static readonly string Root = GetDataDirectory();
 
     /// <summary>
@@ -59,47 +66,69 @@ internal class Program : Application
         }
 
         using var instance = ledgerLock;
-        Log.Start(Root);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            Log.Error("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
-        TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("后台任务异常", e.Exception);
-        Log.Information("启动 " + typeof(Program).Assembly.GetName().Version);
-        // 还没有账本，且数据目录里恰好有一个嘉信导出的 CSV 时，直接导入它。
-        // new Book(rows) 只用来校验：流水自相矛盾时会抛异常，避免写入坏数据。
-        if (!OperatingSystem.IsWindows() && !File.Exists(FileName))
-        {
-            var files = Directory.GetFiles(Root, "*_Transactions_*.csv");
-            if (files.Length == 1)
-            {
-                var rows = TradeImporter.ReadFromFile(files[0]);
-                _ = new Book(rows);
-                using var db = new Store(FileName);
-                db.Save(rows);
-                Log.Information($"自动导入成功：{rows.Count} 笔");
-            }
-        }
-
-        // --init：只做上面的初始化，不打开界面。
-        if (args.Contains("--init"))
-        {
-            return;
-        }
-
+        using var services = BuildServices(FileName, AppFolders.Logs);
+        var startupLogger = services.GetRequiredService<ILogger<Program>>();
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnTaskException;
         try
         {
-            AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
-            Log.Information("退出");
+            startupLogger.LogInformation("启动 {Version}", typeof(Program).Assembly.GetName().Version);
+            AppBuilder.Configure(() => new Program(services.GetRequiredService<MainWindow>, startupLogger))
+                .UsePlatformDetect()
+                .StartWithClassicDesktopLifetime(args);
+
+            startupLogger.LogInformation("退出");
         }
         catch (Exception e)
         {
-            Log.Error("程序异常退出", e);
+            startupLogger.LogFailure("程序异常退出", e);
             throw;
         }
         finally
         {
-            Log.Close();
+            AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+            TaskScheduler.UnobservedTaskException -= OnTaskException;
         }
+
+        return;
+
+        void OnUnhandledException(object sender, UnhandledExceptionEventArgs e) =>
+            startupLogger.LogFailure("未处理的异常", e.ExceptionObject as Exception ?? new Exception());
+
+        void OnTaskException(object? sender, UnobservedTaskExceptionEventArgs e) =>
+            startupLogger.LogFailure("后台任务异常", e.Exception);
     }
+
+    /// <summary>注册应用服务，在创建主窗口时打开账本并检查格式。</summary>
+    internal static ServiceProvider BuildServices(string file, string logs)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.AddSerilog(CreateLogger(logs), dispose: true));
+        services.AddSingleton(provider => new Store(file, provider.GetRequiredService<ILogger<Store>>()));
+        services.AddSingleton<QuoteUpdate>();
+        services.AddSingleton<HistoryFill>();
+        services.AddSingleton<MainWindow>();
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>写日志失败由 Serilog 内部处理，不会影响记账。</summary>
+    internal static Serilog.Core.Logger CreateLogger(string folder)
+    {
+        return new LoggerConfiguration()
+            .WriteTo.File(
+                Path.Combine(folder, "justschwab-.log"),
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} {Level:u4} {Message:lj}{NewLine}",
+                formatProvider: CultureInfo.InvariantCulture,
+                rollingInterval: RollingInterval.Day,
+                fileSizeLimitBytes: MaxFileBytes,
+                rollOnFileSizeLimit: true,
+                // 默认最多保留 31 个文件，按大小分出的文件会挤掉旧日期，所以只按时间清理。
+                retainedFileCountLimit: null,
+                retainedFileTimeLimit: TimeSpan.FromDays(RetentionDays)
+            )
+            .CreateLogger();
+    }
+
 
     /// <summary>加载应用主题与样式。</summary>
     public override void Initialize()
@@ -115,12 +144,12 @@ internal class Program : Application
         {
             try
             {
-                life.MainWindow = new MainWindow(new Store(FileName));
+                life.MainWindow = createWindow();
             }
             catch (InvalidDataException e)
             {
-                Log.Error("账本格式不兼容", e);
-                life.MainWindow = AppFolders.CreateIncompatibleLedgerWindow(FileName);
+                logger.LogFailure("账本格式不兼容", e);
+                life.MainWindow = AppFolders.CreateIncompatibleLedgerWindow(FileName, logger);
             }
         }
 
