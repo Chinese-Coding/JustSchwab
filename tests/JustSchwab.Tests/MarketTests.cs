@@ -47,7 +47,7 @@ public class MarketTests
     [InlineData("912797AB1", null)]
     public void MassiveTickerCoversExpiredOptions(string code, string? expected)
     {
-        Assert.Equal(expected, Market.Ticker(new Position(code).kind, code, true));
+        Assert.Equal(expected, Market.Ticker(new Position(code).Kind, code, true));
     }
 
     [Fact]

@@ -5,11 +5,13 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Views;
 
+/// <summary>主窗口的证券分类与筛选。</summary>
 internal partial class MainWindow
 {
     // 当前选中的类别（可多选），空表示全部。
     private readonly HashSet<string> _categories = [];
 
+    /// <summary>切换单个类别，选择全部时清空筛选。</summary>
     private void ToggleCategory(string kind)
     {
         if (kind == "全部")
@@ -24,13 +26,15 @@ internal partial class MainWindow
         FirstPage();
     }
 
-    // 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
+    /// <summary>
+    /// 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
+    /// </summary>
     private void CategoryChips()
     {
-        var assets = _book.assets.Values.Where(p => p.qty != 0 == (_page == 0)).ToList();
+        List<Position> assets = [.. _book.Assets.Values.Where(p => (p.Qty != 0) == (_page == 0))];
         foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
         {
-            var count = kind == "全部" ? assets.Count : assets.Count(p => p.kind == kind);
+            var count = kind == "全部" ? assets.Count : assets.Count(p => p.Kind == kind);
             var active = kind == "全部" ? _categories.Count == 0 : _categories.Contains(kind);
             if (kind == "未分类" && !active && count == 0)
             {
@@ -48,21 +52,23 @@ internal partial class MainWindow
         }
     }
 
-    // 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
+    /// <summary>
+    /// 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
+    /// </summary>
     private Control AssetLink(Position p)
     {
-        var link = Click(p.code, () => OpenLedger(p.code));
+        var link = Click(p.Code, () => OpenLedger(p.Code));
         link.Foreground = Link;
         link.Background = Brushes.Transparent;
         link.FontWeight = FontWeight.SemiBold;
         link.Padding = new Thickness(0, 5);
-        ToolTip.SetTip(link, "查看 " + p.code + " 的交易流水");
-        if (p.kind is "美国国债" or "期权")
+        ToolTip.SetTip(link, "查看 " + p.Code + " 的交易流水");
+        if (p.Kind is "美国国债" or "期权")
         {
             return link;
         }
 
-        var kind = Click(p.kind + " ▾", () =>
+        var kind = Click(p.Kind + " ▾", () =>
         {
         });
         kind.FontSize = 12;
@@ -77,11 +83,12 @@ internal partial class MainWindow
             {
                 try
                 {
-                    _db.SetCategory(p.code, choice);
+                    _db.SetCategory(p.Code, choice);
                     Reload();
                 }
                 catch (Exception ex)
                 {
+                    Services.Log.Error("无法保存分类：" + p.Code, ex);
                     await Message("无法保存分类", ex.Message);
                 }
             };

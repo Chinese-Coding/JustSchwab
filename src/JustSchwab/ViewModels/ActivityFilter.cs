@@ -2,16 +2,20 @@ using JustSchwab.Services;
 
 namespace JustSchwab.ViewModels;
 
-// 交易流水页的“交易类型”下拉筛选。
+/// <summary>
+/// 交易流水页的“交易类型”下拉筛选。
+/// </summary>
 internal static class ActivityFilter
 {
-    // 先把嘉信的原始操作名归到中文大类，再和下拉框选中项比较。
+    /// <summary>
+    /// 先把嘉信的原始操作名归到中文大类，再和下拉框选中项比较。
+    /// </summary>
     public static bool Matches(string? selected, string action)
     {
         var kind = action switch
         {
-            "Cash Dividend" or "Qualified Dividend" or "Non-Qualified Div" or "Reinvest Dividend" => "分红",
-            "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid" => "股息扣税",
+            _ when Book.Dividend(action) => "分红",
+            _ when Book.DividendTax(action) => "股息扣税",
             "Reinvest Shares" => "再投资买入",
             "Buy" or "Buy to Cover" => "买入",
             "Sell" or "Sell Short" => "卖出",

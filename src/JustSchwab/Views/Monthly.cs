@@ -6,7 +6,9 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
-// 月度汇总页：按月和自然年列出收支、期末估值和收益率，以及补齐、录入历史价格。
+/// <summary>
+/// 月度汇总页：按月和自然年列出收支、期末估值和收益率，以及补齐、录入历史价格。
+/// </summary>
 internal partial class MainWindow
 {
     /// <summary>Massive 免费套餐每分钟 5 次请求。</summary>
@@ -50,7 +52,7 @@ internal partial class MainWindow
     private async Task FillHistory()
     {
         var wanted = HistoryFill.FindMissing(_rows, _today(), PriceAt);
-        var queries = wanted.Where(w => w.Ticker != null).ToList();
+        var queries = wanted.FindAll(w => w.Ticker != null);
         if (queries.Count == 0)
         {
             Log.Info($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
@@ -100,7 +102,7 @@ internal partial class MainWindow
     /// <param name="result">补齐的结果。</param>
     private void ShowFillResult(FillResult result)
     {
-        var left = Valuation.Months(_rows, _today()).Where(m => !m.Current).Sum(m => m.Missing(PriceAt(m)).Count);
+        var left = HistoryFill.MissingCount(_rows, _today(), PriceAt);
         Log.Info($"历史价格还缺 {left} 个");
         _fillStatus.Text = $"补齐 {result.Filled} 个价格"
                            + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
@@ -117,27 +119,23 @@ internal partial class MainWindow
     {
         var form = new StackPanel { Spacing = 10 };
         var inputs = new List<(string Code, TextBox Box)>();
-        foreach (var p in month.Holdings.OrderBy(p => p.code))
+        foreach (var p in month.Holdings.OrderBy(p => p.Code))
         {
-            var saved = PriceAt(month)(p.code);
+            var saved = PriceAt(month)(p.Code);
             var box = new TextBox
             {
                 Text = saved is { } value ? D(value) : "",
-                Watermark = p.kind == "美国国债" ? "每百美元面值的价格" : "美元"
+                Watermark = p.Kind == "美国国债" ? "每百美元面值的价格" : "美元"
             };
-            form.Children.Add(Label($"{p.code}    持仓 {D(p.qty)}", 13));
+            form.Children.Add(Label($"{p.Code}    持仓 {D(p.Qty)}", 13));
             form.Children.Add(box);
-            inputs.Add((p.code, box));
+            inputs.Add((p.Code, box));
         }
 
         return Dialog($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
         {
-            // 只写改动过的项，避免把查询来的价格标成手记。
-            var changes = inputs
-                .Select(x => (x.Code, month.End,
-                    Price: string.IsNullOrWhiteSpace(x.Box.Text) ? (decimal?)null : Trade.Number(x.Box.Text)))
-                .Where(x => x.Price != PriceAt(month)(x.Code))
-                .ToList();
+            var values = inputs.ToDictionary(input => input.Code, input => input.Box.Text);
+            var changes = HistoryFill.Changes(month.End, values, PriceAt(month));
             _db.SaveCloses(changes, "手记");
             Reload();
         });
@@ -169,7 +167,7 @@ internal partial class MainWindow
 
             table.Add(
             [
-                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.Realized + row.Income), F(row.Cash),
+                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.RealizedTotal), F(row.Cash),
                 F(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
             ]);
         }
@@ -204,12 +202,12 @@ internal partial class MainWindow
     {
         var missing = month.Missing(PriceAt(month)).Count;
         var text = value != null ? F(value) : missing > 0 ? $"缺 {missing} 项价格" : "—";
-        if (month.Current || month.Holdings.Count == 0 || month.Book.issues.Count > 0)
+        if (month.Current || month.Holdings.Count == 0 || month.Book.Issues.Count > 0)
         {
             return text;
         }
 
-        var button = Btn(text, () => EnterCloses(month));
+        var button = Btn(text, () => EnterCloses(month), operation: "编辑月末价格");
         button.FontSize = 14;
         button.Padding = new Thickness(4, 3);
         button.Background = Brushes.Transparent;

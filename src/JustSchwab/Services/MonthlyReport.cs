@@ -24,7 +24,11 @@ internal record ReportRow(
     decimal? Fees,
     decimal? Value,
     double? Rate
-);
+)
+{
+    /// <summary>当期已实现交易盈亏和税后分配之和。</summary>
+    public decimal RealizedTotal => Realized + Income;
+}
 
 /// <summary>
 /// 计算月度汇总页的数字，不涉及界面。
@@ -61,13 +65,13 @@ internal static class MonthlyReport
             {
                 var value = month.Value(priceAt(month));
                 var start = previous.End == DateOnly.MinValue ? month.End.AddMonths(-1) : previous.End;
-                var trades = rows.Where(t => t.Day > start && t.Day <= month.End).ToList();
+                List<Trade> trades = [.. rows.Where(t => t.Day > start && t.Day <= month.End)];
                 block.Add(Row(month, false, previous with { End = start }, value, trades, today));
                 previous = new Opening(month.Book, value, month.End);
             }
 
             var yearStart = new DateOnly(year.Key - 1, 12, 31);
-            var yearTrades = rows.Where(t => t.Day.Year == year.Key).ToList();
+            List<Trade> yearTrades = [.. rows.Where(t => t.Day.Year == year.Key)];
             block.Add(Row(year.Last(), true, yearOpening with { End = yearStart }, previous.Value, yearTrades, today));
             block.Reverse();
             result.InsertRange(0, block);
@@ -95,13 +99,13 @@ internal static class MonthlyReport
         // 本月还没过完，收益率算到今天。
         var end = month.Current ? today : month.End;
         var rate = opening.Value is { } startValue && endValue is { } value
-            ? Returns.Period(after.transfers, startValue, value, opening.End, end)
+            ? Returns.Period(after.Transfers, startValue, value, opening.End, end)
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
-        decimal? fees = trades.All(t => t.Fee == null) ? null : trades.Sum(t => t.Fee ?? 0) / 100m;
+        decimal? fees = trades.All(t => t.Fee == null) ? null : Trade.Dollars(trades.Sum(t => t.Fee ?? 0));
         return new ReportRow(
-            month, isYear, after.net - before.net, after.real - before.real,
-            after.income - before.income, after.cash, fees, endValue, rate
+            month, isYear, after.Net - before.Net, after.Real - before.Real,
+            after.Income - before.Income, after.Cash, fees, endValue, rate
         );
     }
 }

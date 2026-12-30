@@ -1,17 +1,21 @@
 using Avalonia;
 using Avalonia.Controls;
-using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>流水的月份筛选和分页导航。</summary>
 internal partial class MainWindow
 {
+    // 限制一次创建的表格控件数，避免大账本切页时卡顿。
     private const int PageSize = 25;
     private int _ledgerPage;
     private readonly ComboBox _month = new() { Width = 132, CornerRadius = new CornerRadius(8) };
     private readonly StackPanel _pager = Line();
 
-    // 筛选条件变化后回到第一页并重画。
+    /// <summary>
+    /// 筛选条件变化后回到第一页并重画。
+    /// </summary>
     private void FirstPage()
     {
         if (_navigating)
@@ -24,22 +28,36 @@ internal partial class MainWindow
         Render();
     }
 
-    // 根据现有交易刷新月份下拉框，尽量保留原来的选择。
+    /// <summary>
+    /// 根据现有交易刷新月份下拉框，尽量保留原来的选择。
+    /// </summary>
     private void PopulateMonths()
     {
         var selected = _month.SelectedItem as string;
-        var choices = _rows.Select(t => t.Day.ToString("yyyy-MM")).Distinct().Reverse().Prepend("全部月份").ToList();
+        var choices = new List<string> { "全部月份" };
+        // 流水按日期升序存放，逆序遍历时同月交易相邻。
+        for (var i = _rows.Count - 1; i >= 0; i--)
+        {
+            var month = _rows[i].Day.ToString("yyyy-MM");
+            if (choices[^1] != month)
+            {
+                choices.Add(month);
+            }
+        }
+
         _month.SelectionChanged -= ChangeMonth;
         _month.ItemsSource = choices;
         _month.SelectedIndex = Math.Max(0, choices.IndexOf(selected ?? ""));
         _month.SelectionChanged += ChangeMonth;
     }
 
+    /// <summary>切换月份后从第一页显示。</summary>
     private void ChangeMonth(object? sender, SelectionChangedEventArgs args)
     {
         FirstPage();
     }
 
+    /// <summary>切换到指定页并回到表格顶部。</summary>
     private void Turn(int index)
     {
         _ledgerPage = index;
@@ -47,8 +65,10 @@ internal partial class MainWindow
         Render();
     }
 
-    // 生成翻页按钮，返回当前页的行。
-    private IEnumerable<Trade[]> PageRows(List<Trade[]> filtered)
+    /// <summary>
+    /// 生成翻页按钮，返回当前页的行。
+    /// </summary>
+    private IEnumerable<LedgerLine> PageRows(List<LedgerLine> filtered)
     {
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
         _ledgerPage = Math.Clamp(_ledgerPage, 0, pages - 1);
@@ -58,7 +78,9 @@ internal partial class MainWindow
         _pager.Children.Add(Label($"第 {_ledgerPage + 1} / {pages} 页    ·    每页 {PageSize} 行", 13));
         Nav("下一页", _ledgerPage + 1);
         Nav("末页", pages - 1);
-        return filtered.Skip(_ledgerPage * PageSize).Take(PageSize);
+        var start = _ledgerPage * PageSize;
+        var count = Math.Min(PageSize, filtered.Count - start);
+        return filtered.GetRange(start, count);
 
         void Nav(string title, int target)
         {

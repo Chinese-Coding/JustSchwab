@@ -1,66 +1,59 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>持仓表头和排序。</summary>
 internal partial class MainWindow
 {
-    // 持仓页的一行。Value 市值，Share 占比，Floating 浮动盈亏，Return 浮动收益率，Total 总盈亏；缺报价时为 null。
-    private record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
-    {
-        public decimal? Floating => Value - Position.basis;
-        // 空头的成本是负数，除以绝对值，使收益率和盈亏同号。
-        public decimal? Return => Position.basis == 0 ? null : Floating / Math.Abs(Position.basis);
-        public decimal? Total => Floating + Position.real + Position.income;
-    }
-
     private string _sort = "市值";
     private bool _ascending;
 
-    // 计算每个持仓的市值和占比。
-    // Shares are measured against all long positions, so category filters and search do not change them.
-    // Short positions and positions without a quote have no share.
-    private List<HoldingRow> Holdings()
-    {
-        var priced = _book.assets.Values.Where(p => p.qty != 0).Select(p =>
-        {
-            decimal? price = _prices.TryGetValue(p.code, out var n) ? n : null;
-            return new HoldingRow(p, price, price * p.Units, null);
-        }).ToList();
-        var total = priced.Sum(h => h.Value > 0 ? h.Value.Value : 0);
-        return priced.Select(h => h with { Share = h.Value > 0 ? h.Value / total : null }).ToList();
-    }
-
-    // 按当前选中的列排序。
+    /// <summary>
+    /// 按当前选中的列排序。
+    /// </summary>
     private IEnumerable<HoldingRow> Sorted(IEnumerable<HoldingRow> holdings)
     {
         if (_sort == "证券 / 合约")
         {
             return _ascending
-                ? holdings.OrderBy(h => h.Position.code, StringComparer.Ordinal)
-                : holdings.OrderByDescending(h => h.Position.code, StringComparer.Ordinal);
+                ? holdings.OrderBy(h => h.Position.Code, StringComparer.Ordinal)
+                : holdings.OrderByDescending(h => h.Position.Code, StringComparer.Ordinal);
         }
 
         Func<HoldingRow, decimal?> key = _sort switch
         {
-            "成本" => h => h.Position.basis,
+            "成本" => h => h.Position.Basis,
             "占比" => h => h.Share,
             "浮动盈亏" => h => h.Floating,
             "收益率" => h => h.Return,
-            "已实现" => h => h.Position.real,
-            "税后分配" => h => h.Position.income,
+            "已实现" => h => h.Position.Real,
+            "税后分配" => h => h.Position.Income,
             "总盈亏" => h => h.Total,
             _ => h => h.Value
         };
-        // Unknown values stay at the bottom in both directions.
-        var known = holdings.OrderBy(h => key(h) == null);
-        return (_ascending ? known.ThenBy(key) : known.ThenByDescending(key))
-            .ThenBy(h => h.Position.code, StringComparer.Ordinal);
+        // 无论升降序，缺报价的行都排最后，同值按证券代码排序。
+        var rows = new List<HoldingRow>(holdings);
+        rows.Sort((left, right) =>
+        {
+            var a = key(left);
+            var b = key(right);
+            if (a.HasValue != b.HasValue)
+            {
+                return a.HasValue ? -1 : 1;
+            }
+
+            var order = _ascending ? Nullable.Compare(a, b) : Nullable.Compare(b, a);
+            return order != 0 ? order : string.CompareOrdinal(left.Position.Code, right.Position.Code);
+        });
+        return rows;
     }
 
-    // 可点击排序的表头：再点一次反向。
+    /// <summary>
+    /// 可点击排序的表头：再点一次反向。
+    /// </summary>
     private Button SortHeader(string title)
     {
         var active = _sort == title;

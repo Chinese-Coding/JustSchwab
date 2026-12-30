@@ -6,21 +6,27 @@ using Microsoft.Data.Sqlite;
 
 namespace JustSchwab.Data;
 
-// 一条操作记录。
+/// <summary>
+/// 一条操作记录。
+/// </summary>
 internal record AuditEntry(DateTime AtUtc, string Action, string Detail);
 
-// 账本的数据库访问层。所有读写 SQLite 的代码都在这里。
+/// <summary>
+/// 账本的数据库访问层。所有读写 SQLite 的代码都在这里。
+/// </summary>
 internal class Store : IDisposable
 {
     private readonly SqliteConnection _db;
 
     public string DataSource => _db.DataSource;
 
-    // 库里统一的时间写法：UTC，末尾的 Z 表示 UTC。
+    /// <summary>
+    /// 库里统一的时间写法：UTC，末尾的 Z 表示 UTC。
+    /// </summary>
     public static string UtcText(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    // 指定 SQLite 原生库：Windows 用随程序带的 e_sqlite3，其他系统用系统的 libsqlite3.so.0。
+    /// <summary>为当前平台注册 SQLite 原生库。</summary>
     static Store()
     {
         NativeLibrary.SetDllImportResolver(
@@ -34,7 +40,9 @@ internal class Store : IDisposable
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
-    // 打开账本：建表和触发器，缺少手续费列的账本先备份再升级。
+    /// <summary>
+    /// 打开账本：建表和触发器，缺少手续费列的账本先备份再升级。
+    /// </summary>
     public Store(string file)
     {
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
@@ -59,16 +67,25 @@ internal class Store : IDisposable
 
         Execute(Schema(), tx);
         tx.Commit();
+        if (upgrade)
+        {
+            Log.Info("账本已升级，已添加手续费列");
+        }
+
         using var c = _db.CreateCommand();
         c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
-        if (c.ExecuteScalar() is not "TEXT")
+        if (c.ExecuteScalar() is "TEXT")
         {
-            _db.Dispose();
-            throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
+            return;
         }
+
+        _db.Dispose();
+        throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
     }
 
-    // 只升级当前时间格式的账本；更早的格式保持原样，由构造函数拒绝。
+    /// <summary>
+    /// 只升级当前时间格式的账本；更早的格式保持原样，由构造函数拒绝。
+    /// </summary>
     private bool NeedsFeeColumn()
     {
         using var c = _db.CreateCommand();
@@ -79,6 +96,7 @@ internal class Store : IDisposable
         return (long)c.ExecuteScalar()! == 1;
     }
 
+    /// <summary>读取内嵌的建表和触发器脚本。</summary>
     private static string Schema()
     {
         using var stream = typeof(Store).Assembly.GetManifestResourceStream("Schema.sql")!;
@@ -86,7 +104,9 @@ internal class Store : IDisposable
         return reader.ReadToEnd();
     }
 
-    // 读取最近的操作记录，新的在前。
+    /// <summary>
+    /// 读取最近的操作记录，新的在前。
+    /// </summary>
     public List<AuditEntry> Audit(int limit = 500)
     {
         using var c = _db.CreateCommand();
@@ -104,7 +124,9 @@ internal class Store : IDisposable
         return entries;
     }
 
-    // 先写临时文件再改名，导出中途失败不会损坏同名的旧备份。
+    /// <summary>
+    /// 先写临时文件再改名，导出中途失败不会损坏同名的旧备份。
+    /// </summary>
     public void Export(string path)
     {
         var target = Path.GetFullPath(path);
@@ -132,7 +154,9 @@ internal class Store : IDisposable
         }
     }
 
-    // 返回备份里的交易笔数；不是本程序的账本就抛出异常。只读打开，不改动源文件。
+    /// <summary>
+    /// 返回备份里的交易笔数；不是本程序的账本就抛出异常。只读打开，不改动源文件。
+    /// </summary>
     public static int Inspect(string path)
     {
         try
@@ -163,6 +187,7 @@ internal class Store : IDisposable
         }
     }
 
+    /// <summary>检查备份是否包含手续费列。</summary>
     private static bool HasFee(string path)
     {
         using var db = Open(path, SqliteOpenMode.ReadOnly);
@@ -186,7 +211,9 @@ internal class Store : IDisposable
         return (long)c.ExecuteScalar()! == 1;
     }
 
-    // (代码, 估值日) -> 历史收盘价。
+    /// <summary>
+    /// (代码, 估值日) -&gt; 历史收盘价。
+    /// </summary>
     public Dictionary<(string, DateOnly), decimal> Closes()
     {
         using var c = _db.CreateCommand();
@@ -201,7 +228,9 @@ internal class Store : IDisposable
         return closes;
     }
 
-    // 写入历史价格；价格为 null 表示删除。
+    /// <summary>
+    /// 写入历史价格；价格为 null 表示删除。
+    /// </summary>
     public void SaveCloses(IEnumerable<(string Symbol, DateOnly Day, decimal? Price)> closes, string source)
     {
         using var tx = _db.BeginTransaction();
@@ -233,7 +262,9 @@ internal class Store : IDisposable
         }
     }
 
-    // 清空交易，保留分类和报价。返回清空前自动备份的路径。
+    /// <summary>
+    /// 清空交易，保留分类和报价。返回清空前自动备份的路径。
+    /// </summary>
     public string Clear(List<Trade> current)
     {
         var backup = AutoBackup("清空前");
@@ -246,15 +277,19 @@ internal class Store : IDisposable
         return backup;
     }
 
-    // 同一次导入的交易共用一个 added_utc。手动记录和没有添加时间的旧记录不算导入。
+    /// <summary>
+    /// 同一次导入的交易共用一个 added_utc。手动记录和没有添加时间的旧记录不算导入。
+    /// </summary>
     public static List<Trade> LastImport(List<Trade> rows)
     {
-        var imported = rows.Where(t => t.Source != "手记" && t.Added != null).ToList();
+        var imported = rows.FindAll(t => t.Source != "手记" && t.Added != null);
         var latest = imported.Max(t => t.Added);
         return [.. imported.Where(t => t.Added == latest)];
     }
 
-    // 删除最近一次导入的交易。返回撤销前自动备份的路径。
+    /// <summary>
+    /// 删除最近一次导入的交易。返回撤销前自动备份的路径。
+    /// </summary>
     public string UndoImport(List<Trade> current)
     {
         var batch = LastImport(current);
@@ -286,7 +321,9 @@ internal class Store : IDisposable
         return backup;
     }
 
-    // 用备份替换交易、报价和分类。审计记录只合并、不覆盖。
+    /// <summary>
+    /// 用备份替换交易、报价和分类。审计记录只合并、不覆盖。
+    /// </summary>
     public string Restore(string path, List<Trade> current)
     {
         Inspect(path);
@@ -337,7 +374,9 @@ internal class Store : IDisposable
         }
     }
 
-    // 危险操作前的自动备份，放在账本旁的 backups/ 目录。
+    /// <summary>
+    /// 危险操作前的自动备份，放在账本旁的 backups/ 目录。
+    /// </summary>
     private string AutoBackup(string reason)
     {
         if (_db.DataSource == ":memory:")
@@ -352,6 +391,7 @@ internal class Store : IDisposable
         return path;
     }
 
+    /// <summary>以指定访问模式打开独立的数据库连接。</summary>
     private static SqliteConnection Open(string file, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -360,7 +400,9 @@ internal class Store : IDisposable
         return db;
     }
 
-    // 执行一条 SQL，args 依次绑定到 $p0、$p1……（参数化，不拼接字符串）。
+    /// <summary>
+    /// 执行一条 SQL，args 依次绑定到 $p0、$p1……（参数化，不拼接字符串）。
+    /// </summary>
     private void Execute(string sql, SqliteTransaction? tx, params object[] args)
     {
         using var c = _db.CreateCommand();
@@ -387,7 +429,9 @@ internal class Store : IDisposable
             action, detail);
     }
 
-    // 防止多开窗口互相覆盖：界面上的数据和库里的不一致就拒绝写入。
+    /// <summary>
+    /// 防止多开窗口互相覆盖：界面上的数据和库里的不一致就拒绝写入。
+    /// </summary>
     private void CheckCurrent(List<Trade> current, SqliteTransaction tx)
     {
         if (!Load(tx).SequenceEqual(current))
@@ -396,7 +440,9 @@ internal class Store : IDisposable
         }
     }
 
-    // 用用户手动指定的类别覆盖自动识别结果；期权和国债不受影响。
+    /// <summary>
+    /// 用用户手动指定的类别覆盖自动识别结果；期权和国债不受影响。
+    /// </summary>
     public void ApplyCategories(Book book)
     {
         using var c = _db.CreateCommand();
@@ -404,14 +450,16 @@ internal class Store : IDisposable
         using var r = c.ExecuteReader();
         while (r.Read())
         {
-            if (book.assets.TryGetValue(r.GetString(0), out var p) && p.kind is "股票" or "基金" or "未分类")
+            if (book.Assets.TryGetValue(r.GetString(0), out var p) && p.Kind is "股票" or "基金" or "未分类")
             {
-                p.kind = r.GetString(1);
+                p.Kind = r.GetString(1);
             }
         }
     }
 
-    // 保存类别；选“自动识别”表示删除手动设置。
+    /// <summary>
+    /// 保存类别；选“自动识别”表示删除手动设置。
+    /// </summary>
     public void SetCategory(string symbol, string kind)
     {
         using var c = _db.CreateCommand();
@@ -428,7 +476,9 @@ internal class Store : IDisposable
         Log.Info($"类别已设置：{symbol} {kind}");
     }
 
-    // 按日期和录入顺序读出全部交易。
+    /// <summary>
+    /// 按日期和录入顺序读出全部交易。
+    /// </summary>
     public List<Trade> Load(SqliteTransaction? tx = null)
     {
         using var c = _db.CreateCommand();
@@ -459,7 +509,9 @@ internal class Store : IDisposable
         return rows;
     }
 
-    // 代码 → 报价。
+    /// <summary>
+    /// 代码 → 报价。
+    /// </summary>
     public Dictionary<string, decimal> Prices()
     {
         using var c = _db.CreateCommand();
@@ -474,7 +526,9 @@ internal class Store : IDisposable
         return prices;
     }
 
-    // 代码 → 报价时间（UTC）。
+    /// <summary>
+    /// 代码 → 报价时间（UTC）。
+    /// </summary>
     public Dictionary<string, string> QuoteTimes()
     {
         using var c = _db.CreateCommand();
@@ -489,8 +543,10 @@ internal class Store : IDisposable
         return times;
     }
 
-    // 日常写入的统一入口：删除一笔（remove 为交易 id，0 表示不删）、新增交易、更新报价、补填手续费。
-    // 全部在一个事务里，提交前用 new Book 校验，任何一步出错整体回滚。
+    /// <summary>
+    /// 日常写入的统一入口：删除一笔（remove 为交易 id，0 表示不删）、新增交易、更新报价、补填手续费。
+    /// 全部在一个事务里，提交前用 new Book 校验，任何一步出错整体回滚。
+    /// </summary>
     public void Save(List<Trade> current, List<Trade> additions, long remove = 0,
         Dictionary<string, decimal>? prices = null,
         Dictionary<string, string>? timestamps = null, List<Trade>? fees = null)
@@ -543,6 +599,7 @@ internal class Store : IDisposable
         }
     }
 
+    /// <summary>释放账本连接。</summary>
     public void Dispose()
     {
         _db.Dispose();

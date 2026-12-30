@@ -35,7 +35,8 @@ internal static class HistoryFill
     /// <returns>每个缺价格的代码一项。</returns>
     public static List<MissingClose> FindMissing(
         IReadOnlyList<Trade> rows, DateOnly today,
-        Func<MonthBook, Func<string, decimal?>> priceAt)
+        Func<MonthBook, Func<string, decimal?>> priceAt
+    )
     {
         var missing = new Dictionary<string, MissingClose>();
         foreach (var month in Valuation.Months(rows, today))
@@ -48,11 +49,11 @@ internal static class HistoryFill
 
             foreach (var position in month.Missing(priceAt(month)))
             {
-                if (!missing.TryGetValue(position.code, out var item))
+                if (!missing.TryGetValue(position.Code, out var item))
                 {
-                    var ticker = Market.Ticker(position.kind, position.code, true);
-                    item = new MissingClose(position.code, ticker, []);
-                    missing.Add(position.code, item);
+                    var ticker = Market.Ticker(position.Kind, position.Code, true);
+                    item = new MissingClose(position.Code, ticker, []);
+                    missing.Add(position.Code, item);
                 }
 
                 item.MonthEnds.Add(month.End);
@@ -60,6 +61,31 @@ internal static class HistoryFill
         }
 
         return [.. missing.Values];
+    }
+
+    /// <summary>按代码和月份计数，同一证券缺两个月的价格时算两项。</summary>
+    public static int MissingCount(IReadOnlyList<Trade> rows, DateOnly today,
+        Func<MonthBook, Func<string, decimal?>> priceAt)
+    {
+        var missing = FindMissing(rows, today, priceAt);
+        return missing.Sum(item => item.MonthEnds.Count);
+    }
+
+    /// <summary>保留手工编辑过的价格，空白表示删除。未修改的价格保留原来源。</summary>
+    public static List<(string, DateOnly, decimal?)> Changes(DateOnly end,
+        IReadOnlyDictionary<string, string?> inputs, Func<string, decimal?> saved)
+    {
+        var changes = new List<(string, DateOnly, decimal?)>();
+        foreach (var (code, text) in inputs)
+        {
+            decimal? price = string.IsNullOrWhiteSpace(text) ? null : Trade.Number(text);
+            if (price != saved(code))
+            {
+                changes.Add((code, end, price));
+            }
+        }
+
+        return changes;
     }
 
     /// <summary>
@@ -89,11 +115,11 @@ internal static class HistoryFill
         Log.Info($"开始补齐历史价格：{queries.Count} 个代码，{from:yyyy-MM-dd} 至 {to:yyyy-MM-dd}");
 
         // SPY 每个交易日都有成交，用它确定各月最后一个交易日，不用自己维护节假日表。
-        // 拿回了 SPY 在 from 到 to 之间每个交易日的收盘价, 但是只使用日期.
-        // 例如 2026 年 5 月 31 日是周日，循环处理完 5 月的数据后，lastDays[5月31日] 就是 5 月 29 日（周五）。
-        // 之后查其他代码时，取的是 5 月 29 日的收盘价。
+        var calendar = await fetch("SPY", from, to);
+        var tradingDays = calendar.Keys;
+        Log.Info($"SPY 交易日查询完成：{tradingDays.Count} 天");
         var lastDays = new Dictionary<DateOnly, DateOnly>();
-        foreach (var day in (await fetch("SPY", from, to)).Keys.Order())
+        foreach (var day in tradingDays.Order())
         {
             lastDays[Valuation.MonthEnd(day)] = day;
         }
@@ -107,11 +133,13 @@ internal static class HistoryFill
                 break;
             }
 
-            // 向调用方报告查询情况
             progress(code, i + 1);
             try
             {
-                var bars = await fetch(ticker!, monthEnds.Min().AddDays(-LookbackDays), monthEnds.Max());
+                var firstDay = monthEnds.Min().AddDays(-LookbackDays);
+                var lastDate = monthEnds.Max();
+                var bars = await fetch(ticker!, firstDay, lastDate);
+                Log.Info($"历史日线查询完成：{code}，{bars.Count} 天");
                 if (cancelled())
                 {
                     break;
@@ -128,11 +156,11 @@ internal static class HistoryFill
 
                 store.SaveCloses(found, "Massive");
                 filled += found.Count;
-                Log.Info($"历史价格查询完成：{code}，需要 {monthEnds.Count} 个，查到 {found.Count} 个");
+                Log.Info($"历史价格保存完成：{code}，需要 {monthEnds.Count} 个，查到 {found.Count} 个");
             }
             catch (Exception e)
             {
-                Log.Error("历史价格查询失败：" + code, e);
+                Log.Error("历史价格补齐失败：" + code, e);
                 failed.Add(code + "  " + e.Message);
             }
         }

@@ -97,7 +97,7 @@ public sealed class DataToolsTests : IDisposable
                                            e.AtUtc == source.Audit().Single(s => s.Action == "设置分类").AtUtc);
         var book = new Book(target.Load());
         target.ApplyCategories(book);
-        Assert.Equal("基金", book.assets["ABC"].kind);
+        Assert.Equal("基金", book.Assets["ABC"].Kind);
     }
 
     [Fact]

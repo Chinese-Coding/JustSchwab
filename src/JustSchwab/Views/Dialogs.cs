@@ -8,9 +8,12 @@ using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>交易录入与导入对话框。</summary>
 internal partial class MainWindow
 {
-    // 通用弹窗。点确定时执行 apply；apply 抛异常则在弹窗内显示错误且不关闭。
+    /// <summary>
+    /// 通用弹窗。点确定时执行 apply；apply 抛异常则在弹窗内显示错误且不关闭。
+    /// </summary>
     private Task<bool> Dialog(string title, Control body, string ok, Action? apply = null, bool cancel = true)
     {
         var win = new Window
@@ -53,14 +56,18 @@ internal partial class MainWindow
         return win.ShowDialog<bool>(this);
     }
 
-    // 只有“关闭”按钮的提示框。
+    /// <summary>
+    /// 只有“关闭”按钮的提示框。
+    /// </summary>
     private Task<bool> Message(string title, string text)
     {
         return Dialog(title,
             new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "关闭", cancel: false);
     }
 
-    // 删除单笔交易。
+    /// <summary>
+    /// 删除单笔交易。
+    /// </summary>
     private Task Delete(Trade t)
     {
         return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}   {F(t.Cash)}"),
@@ -71,7 +78,9 @@ internal partial class MainWindow
             });
     }
 
-    // 手动录入某个证券的报价。
+    /// <summary>
+    /// 手动录入某个证券的报价。
+    /// </summary>
     private Task Quote(string s)
     {
         var price = new TextBox { Text = _prices.TryGetValue(s, out var v) ? D(v) : "", Watermark = "美元" };
@@ -87,7 +96,9 @@ internal partial class MainWindow
         });
     }
 
-    // “记一笔”表单。options 是存入账本的嘉信操作名，labels 是对应的中文，两个数组顺序必须一致。
+    /// <summary>
+    /// “记一笔”表单。options 是存入账本的嘉信操作名，labels 是对应的中文，两个数组顺序必须一致。
+    /// </summary>
     private Task Manual()
     {
         var form = new StackPanel { Spacing = 10 };
@@ -106,7 +117,7 @@ internal partial class MainWindow
         ];
         var action = new ComboBox
         {
-            ItemsSource = labels.Zip(options, (x, y) => x + "   " + y).ToArray(),
+            ItemsSource = labels.Zip(options, (label, option) => label + "   " + option),
             SelectedIndex = 0
         };
         Field("交易类型", action);
@@ -118,50 +129,9 @@ internal partial class MainWindow
         var note = Input("备注");
         return Dialog("记一笔", form, "保存交易", () =>
         {
-            var a = options[action.SelectedIndex];
-            var s = Trade.Code(code.Text ?? "");
-            var q = Trade.Number(qty.Text ?? "");
-            var p = Trade.Number(price.Text ?? "");
-            var f = Trade.Number(fee.Text ?? "");
-            var side = Book.Side(a);
-            if (a is "Wire Received" or "Wire Sent" or "Service Fee" or "Bank Interest")
-            {
-                s = "";
-                q = p = 0;
-            }
-
-            if (side == 0 && !Book.Expiry(a))
-            {
-                q = p = 0;
-            }
-
-            var asset = new Position(s) { qty = q };
-            if ((a.Contains(" to ") || Book.Expiry(a)) && asset.kind != "期权")
-            {
-                throw new Exception("请填写完整期权合约");
-            }
-
-            if (q < 0 || p < 0 || f < 0)
-            {
-                throw new Exception("数量、价格和费用必须为非负数");
-            }
-
-            // sign：付钱为 -1，收钱为 1。净额留空时，买卖按 单位数 × 价格 × 方向 − 手续费 计算。
-            var sign = a is "Buy" or "Buy to Open" or "Buy to Close" or "Reinvest Shares" or "Wire Sent"
-                or "Service Fee" or "NRA Tax Adj"
-                ? -1
-                : 1;
-            var v = string.IsNullOrWhiteSpace(cash.Text)
-                ? side != 0 ? asset.Units * p * sign - f : 0
-                : Trade.Number(cash.Text) * sign;
-            if (Book.Expiry(a) ? v != 0 : v * sign <= 0 || Trade.Money(v) == 0)
-            {
-                throw new Exception("请检查净额或成交价，到期净额应为零");
-            }
-
-            var t = new Trade(DateOnly.ParseExact(date.Text!, "yyyy-MM-dd"), a, s, q, p, Trade.Money(v),
-                note.Text ?? "", "手记",
-                Fee: string.IsNullOrWhiteSpace(fee.Text) ? null : Trade.Money(f));
+            var t = Entry.Manual(new ManualInput(
+                date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", qty.Text ?? "", price.Text ?? "",
+                fee.Text ?? "", cash.Text ?? "", note.Text ?? ""));
             _db.Save(_rows, [t]);
             Reload();
             Go(2);
@@ -183,7 +153,9 @@ internal partial class MainWindow
         }
     }
 
-    // 导入文件。quote=true 导入报价 CSV，否则导入交易。
+    /// <summary>
+    /// 导入文件。quote=true 导入报价 CSV，否则导入交易。
+    /// </summary>
     private async Task Import(bool quote)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -196,16 +168,7 @@ internal partial class MainWindow
         var path = files[0].TryGetLocalPath() ?? throw new Exception("请选择本地文件");
         if (quote)
         {
-            var prices = new Dictionary<string, decimal>();
-            foreach (var r in Trade.Csv(path, "Symbol", "Price"))
-            {
-                var s = Trade.Code(r["Symbol"]);
-                if (_book.assets.ContainsKey(s) && r["Price"] is not ("" or "--" or "N/A" or "-"))
-                {
-                    prices[s] = Trade.Number(r["Price"]);
-                }
-            }
-
+            var prices = Entry.Quotes(path, _book);
             if (prices.Count == 0)
             {
                 throw new Exception("没有匹配的报价");
@@ -241,8 +204,7 @@ internal partial class MainWindow
         foreach (var t in added)
         {
             // 和某条手动记录的日期、代码、数量相同时默认不勾选，避免重复入账。
-            var match = _rows.Any(r =>
-                r.Day == t.Day && r.Symbol == t.Symbol && r.Source == "手记" && Math.Abs(t.Qty) == Math.Abs(r.Qty));
+            var match = Entry.MatchesManual(_rows, t);
             var check = new CheckBox
             {
                 IsChecked = !match,
@@ -260,7 +222,7 @@ internal partial class MainWindow
         panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 400 });
         await Dialog("确认导入", panel, "导入所选", () =>
         {
-            var selected = added.Where((_, i) => checks[i].IsChecked == true).ToList();
+            List<Trade> selected = [.. added.Where((_, i) => checks[i].IsChecked == true)];
             if (selected.Count == 0 && fees.Count == 0)
             {
                 throw new Exception("未选中交易");

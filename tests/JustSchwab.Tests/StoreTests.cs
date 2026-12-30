@@ -33,11 +33,11 @@ public class StoreTests
             var manual = saved[1] with { Source = "手记", Day = new DateOnly(2026, 3, 5) };
             db.Save(saved, [manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
             var book = new Book(db.Load());
-            Assert.Equal(0.25m, book.assets["ABC"].qty);
-            Assert.Equal(6m, book.cash);
-            Assert.Equal(10m, book.net);
-            Assert.Equal(1m, book.income);
-            Assert.Equal(book.income, book.distributions.Sum(t => t.Cash));
+            Assert.Equal(0.25m, book.Assets["ABC"].Qty);
+            Assert.Equal(6m, book.Cash);
+            Assert.Equal(10m, book.Net);
+            Assert.Equal(1m, book.Income);
+            Assert.Equal(book.Income, book.Distributions.Sum(t => t.Cash));
             Assert.Equal("手记", db.Load().Last().Source);
             Assert.Equal(35.4567m, db.Prices()["ABC"]);
         }

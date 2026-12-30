@@ -13,9 +13,11 @@ using JustSchwab.ViewModels;
 
 namespace JustSchwab.Views;
 
-// 主窗口。MainWindow 是 partial class，拆在 Views/ 下多个文件里：
-// 本文件负责布局、导航和四个页面的表格；Appearance 配色与主题；Breakdown 收益明细；Categories 类别筛选；
-// DataTools “数据”菜单；Dialogs 弹窗、记账和导入；Holdings 持仓计算与排序；Monthly 月度汇总；Paging 分页；Quotes 报价。
+/// <summary>
+/// 主窗口。MainWindow 是 partial class，拆在 Views/ 下多个文件里：
+/// 本文件负责布局、导航和四个页面的表格；Appearance 配色与主题；Breakdown 收益明细；Categories 类别筛选；
+/// DataTools “数据”菜单；Dialogs 弹窗、记账和导入；Holdings 持仓表头与排序；Monthly 月度汇总；Paging 分页；Quotes 报价。
+/// </summary>
 internal partial class MainWindow : Window
 {
     private readonly Store _db;
@@ -31,7 +33,9 @@ internal partial class MainWindow : Window
     private readonly TextBlock _countLabel = Label("", 13);
     private static readonly string[] Names = ["当前持仓", "清仓与到期", "交易流水", "月度汇总"];
 
-    // 从某页跳到流水页时记下来源，供“返回”按钮还原。
+    /// <summary>
+    /// 从某页跳到流水页时记下来源，供“返回”按钮还原。
+    /// </summary>
     private record Origin(int Page, string? Search, string[] Categories, Vector Offset);
 
     private Origin? _origin;
@@ -73,7 +77,9 @@ internal partial class MainWindow : Window
     private int _page;
     private string? _exact;
 
-    // 以下几个是创建控件的小工具。Line：横向排列一组控件。
+    /// <summary>
+    /// 以下几个是创建控件的小工具。Line：横向排列一组控件。
+    /// </summary>
     private static StackPanel Line(params Control[] items)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -85,6 +91,7 @@ internal partial class MainWindow : Window
         return panel;
     }
 
+    /// <summary>创建指定字号的文本控件。</summary>
     private static TextBlock Label(string text, double size = 14)
     {
         return new TextBlock
@@ -96,8 +103,10 @@ internal partial class MainWindow : Window
         };
     }
 
-    // 异步按钮。操作抛出的异常在这里统一记日志并弹窗。
-    private Button Btn(string title, Func<Task> action, bool primary = false)
+    /// <summary>
+    /// 异步按钮。操作抛出的异常在这里统一记日志并弹窗。
+    /// </summary>
+    private Button Btn(string title, Func<Task> action, bool primary = false, string? operation = null)
     {
         var b = new Button
         {
@@ -118,14 +127,17 @@ internal partial class MainWindow : Window
             }
             catch (Exception e)
             {
-                Log.Error("操作未完成：" + title, e);
+                // 报价和估值按钮的标题可能是实际价格或金额。
+                Log.Error("操作未完成：" + (operation ?? title), e);
                 await Message("操作未完成", e.Message);
             }
         };
         return b;
     }
 
-    // 同步版本的 Btn。
+    /// <summary>
+    /// 同步版本的 Btn。
+    /// </summary>
     private Button Click(string title, Action f, bool primary = false)
     {
         return Btn(title, () =>
@@ -135,13 +147,16 @@ internal partial class MainWindow : Window
         }, primary);
     }
 
+    /// <summary>将控件停靠在面板指定的一侧。</summary>
     private static void Dock(DockPanel p, Control c, Dock side)
     {
         DockPanel.SetDock(c, side);
         p.Children.Add(c);
     }
 
-    // 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
+    /// <summary>
+    /// 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
+    /// </summary>
     public MainWindow(Store store, bool? updateOnStartup = null, Func<DateOnly>? today = null,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
     {
@@ -230,14 +245,18 @@ internal partial class MainWindow : Window
         Reload();
     }
 
-    // 库里的报价时间是 UTC，界面显示本机时区；无法解析时原样显示。
+    /// <summary>
+    /// 库里的报价时间是 UTC，界面显示本机时区；无法解析时原样显示。
+    /// </summary>
     private static string LocalTime(string utc) =>
         DateTime.TryParse(utc, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
             ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
             : utc + " UTC";
 
-    // 重新从数据库读取、重算账本，并刷新汇总卡片和表格。任何写操作之后都要调用。
+    /// <summary>
+    /// 重新从数据库读取、重算账本，并刷新汇总卡片和表格。任何写操作之后都要调用。
+    /// </summary>
     private void Reload()
     {
         _rows = _db.Load();
@@ -248,24 +267,22 @@ internal partial class MainWindow : Window
         _quoteTimes = _db.QuoteTimes();
         PopulateMonths();
         _summary.Children.Clear();
-        var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
-        var missing = holdings.Count(p => !_prices.ContainsKey(p.code));
-        var total = Valuation.AccountValue(_book, code => _prices.TryGetValue(code, out var quote) ? quote : null);
-        var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
-        Stat("账户估值", F(total), hint: unknown);
-        Stat("累计总盈亏", F(total - _book.net), true, hint: unknown);
-        var today = _today();
-        var rate = total is { } value ? Returns.Annualized(_book.transfers, value, today) : null;
+        var summary = Portfolio.Summary(_book, _prices, _today());
+        var missing = summary.Missing;
+        var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.Issues.Count > 0 ? $"账本有 {_book.Issues.Count} 项待核对" : "";
+        Stat("账户估值", F(summary.Value), hint: unknown);
+        Stat("累计总盈亏", F(summary.Profit), true, hint: unknown);
+        var rate = summary.Annualized;
         var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
         Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
         ToolTip.SetTip(_summary.Children[^1],
             $"资金加权年化收益率（XIRR）：按每笔出入金的日期和当前账户估值计算。首笔出入金不满 {Returns.MinimumDays} 天时不显示。");
-        Stat("已实现交易盈亏", F(_book.real), true, false);
-        Stat("税后股息及其他", F(_book.income), true, true);
-        Stat("净入金", F(_book.net));
-        Stat("流水现金", F(_book.cash));
-        _status.Text = $"{_rows.Count} 笔交易    ·    本地账本    " + string.Join("   ", _book.issues.Take(3));
-        ToolTip.SetTip(_status, _db.DataSource + "\n" + string.Join("\n", _book.issues));
+        Stat("已实现交易盈亏", F(_book.Real), true, false);
+        Stat("税后股息及其他", F(_book.Income), true, true);
+        Stat("净入金", F(_book.Net));
+        Stat("流水现金", F(_book.Cash));
+        _status.Text = $"{_rows.Count} 笔交易    ·    本地账本    " + string.Join("   ", _book.Issues.Take(3));
+        ToolTip.SetTip(_status, _db.DataSource + "\n" + string.Join("\n", _book.Issues));
         Render();
         return;
 
@@ -315,24 +332,30 @@ internal partial class MainWindow : Window
         }
     }
 
-    // F：金额格式，空值显示“—”。D：数量格式，去掉多余的 0。
+    /// <summary>
+    /// 金额显示两位小数，空值显示“—”。
+    /// </summary>
     private static string F(decimal? n)
     {
         return n?.ToString("N2") ?? "—";
     }
 
+    /// <summary>显示数量，省略末尾多余的零。</summary>
     private static string D(decimal n)
     {
         return n.ToString("0.#########");
     }
 
-    // 跳到交易流水页，可按证券或月份过滤。
+    /// <summary>
+    /// 跳到交易流水页，可按证券或月份过滤。
+    /// </summary>
     private void OpenLedger(string? code = null, string? period = null)
     {
         var source = new Origin(_page, _search.Text, [.. _categories], _scroll.Offset);
         Go(2, code, period, source);
     }
 
+    /// <summary>从流水明细返回之前的页面和筛选状态。</summary>
     private void ReturnToOrigin()
     {
         if (_origin is not { } source)
@@ -346,7 +369,9 @@ internal partial class MainWindow : Window
         _scroll.Offset = source.Offset;
     }
 
-    // 切换页面并重置筛选条件。_navigating 为 true 时，控件变化事件不会重复触发刷新。
+    /// <summary>
+    /// 切换页面并重置筛选条件。_navigating 为 true 时，控件变化事件不会重复触发刷新。
+    /// </summary>
     private void Go(int i, string? code = null, string? period = null, Origin? from = null, Origin? restore = null)
     {
         _navigating = true;
@@ -383,7 +408,9 @@ internal partial class MainWindow : Window
 
     private const int ColumnGap = 12;
 
-    // 各页表格的列宽。
+    /// <summary>
+    /// 各页表格的列宽。
+    /// </summary>
     private int[] Widths()
     {
         return _page switch
@@ -395,6 +422,7 @@ internal partial class MainWindow : Window
         };
     }
 
+    /// <summary>根据列宽和可见区域调整表格宽度。</summary>
     private void SizeTable()
     {
         // Keep star columns under a finite constraint even inside a horizontal scroller.
@@ -403,7 +431,9 @@ internal partial class MainWindow : Window
         _content.Width = Math.Max(minimum, _scroll.Bounds.Width - 1);
     }
 
-    // The header stays inside the table so it scrolls sideways with its columns, and is shifted to stay on top.
+    /// <summary>
+    /// The header stays inside the table so it scrolls sideways with its columns, and is shifted to stay on top.
+    /// </summary>
     private void PinHeader()
     {
         if (_rows.Count > 0 && _content.Children.Count > 0)
@@ -412,7 +442,9 @@ internal partial class MainWindow : Window
         }
     }
 
-    // 按当前页和筛选条件重画页签、筛选栏和表格。页号：0 持仓，1 清仓与到期，2 流水，3 月度汇总。
+    /// <summary>
+    /// 按当前页和筛选条件重画页签、筛选栏和表格。页号：0 持仓，1 清仓与到期，2 流水，3 月度汇总。
+    /// </summary>
     private void Render()
     {
         SizeTable();
@@ -455,10 +487,8 @@ internal partial class MainWindow : Window
         _filters.Children.Add(_countLabel);
         _content.Children.Clear();
         var term = _search.Text?.Trim() ?? "";
-        decimal filteredCash = 0;
-        var filteredCount = 0;
-        decimal filteredFees = 0;
-        var unknownFees = 0;
+        LedgerSummary? ledger = null;
+        var holdings = _page == 0 ? Portfolio.Holdings(_book, _prices) : [];
 
         switch (_page)
         {
@@ -467,29 +497,28 @@ internal partial class MainWindow : Window
                 Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
                     SortHeader("占比"), SortHeader("浮动盈亏"),
                     SortHeader("收益率"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
-                foreach (var h in Sorted(Holdings().Where(h => Match(h.Position.code))))
+                foreach (var h in Sorted(holdings.Where(h => Match(h.Position.Code))))
                 {
                     var p = h.Position;
                     var link = AssetLink(p);
-                    var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code));
+                    var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.Code), operation: "编辑报价");
                     quote.FontSize = 13;
                     ToolTip.SetTip(quote,
-                        _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
+                        _quoteTimes.TryGetValue(p.Code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
                     quote.Padding = new Thickness(8, 3);
                     quote.Background = Brushes.Transparent;
                     quote.Foreground = h.Price == null ? Link : Ink;
                     quote.BorderBrush = Edge;
                     quote.BorderThickness = new Thickness(1);
-                    Add(link, D(p.qty) + p.kind switch
+                    Add(link, D(p.Qty) + p.Kind switch
                         {
                             "期权" => " 张",
                             "美国国债" => " 面值",
                             _ => ""
                         },
-                        // 均价 = 成本 ÷ 单位数；回本价再扣掉这只证券的已实现盈亏。
-                        (p.basis / p.Units).ToString("F4"), ((p.basis - p.real) / p.Units).ToString("F4"), F(p.basis),
+                        h.AveragePrice.ToString("F4"), h.BreakEvenPrice.ToString("F4"), F(p.Basis),
                         quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), h.Return?.ToString("P1") ?? "—",
-                        F(p.real), F(p.income), F(h.Total));
+                        F(p.Real), F(p.Income), F(h.Total));
                 }
 
                 break;
@@ -497,11 +526,15 @@ internal partial class MainWindow : Window
             case 1:
             {
                 Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
-                foreach (var p in _book.assets.Values.Where(p => p.qty == 0 && Match(p.code))
-                             .OrderByDescending(p => Math.Abs(p.basis)).ThenByDescending(p => p.last))
+                foreach (var p in Portfolio.Closed(_book))
                 {
-                    Add(AssetLink(p), p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
-                        F(p.real + p.income));
+                    if (!Match(p.Code))
+                    {
+                        continue;
+                    }
+
+                    Add(AssetLink(p), p.Expired ? "已到期" : "已清仓", p.Last.ToString("yyyy-MM-dd"), F(p.Real), F(p.Income),
+                        F(p.RealizedTotal));
                 }
 
                 break;
@@ -512,31 +545,25 @@ internal partial class MainWindow : Window
                 var feeTitle = merge ? "手续费/税费" : "手续费";
                 Add("入账日期", "证券 / 合约", "操作", "数量", "成交价", feeTitle, "净额", "备注", "");
                 var selected = _activity.SelectedItem as string;
-                var all = _rows.AsEnumerable().Reverse().ToList();
+                // 流水页新的在前。
+                var newestFirst = new List<Trade>(_rows);
+                newestFirst.Reverse();
                 // 只看扣税时不合并，否则显示的会是税后股息。
                 var lines = merge && selected != "股息扣税"
-                    ? DividendMerge.Rows(all)
-                    : [.. all.Select(t => new[] { t })];
-                // 合并行里任意一条符合筛选，就整行保留，避免只显示税前金额。
-                var filtered = lines.Where(line => line.Any(t =>
-                    (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
-                    && ActivityFilter.Matches(selected, t.Action) && Match(t.Symbol,
-                        t.Action + " " + ActionName(t.Action) + " " + t.Note + " " + t.Method + " " +
-                        t.Day.ToString("yyyy-MM-dd")))).ToList();
-                var included = filtered.SelectMany(line => line).ToList();
-                filteredCount = included.Count;
-                filteredCash = included.Sum(t => t.Cash);
-                // 合并行的税款计入这一列，支出记为正数。
-                filteredFees = included.Sum(t => t.Fee ?? 0) / 100m
-                               - filtered.Where(line => line.Length > 1).SelectMany(line => line)
-                                   .Where(t => DividendMerge.Tax(t.Action)).Sum(t => t.Cash);
-                unknownFees = included.Count(t => Book.Side(t.Action) != 0 && t.Fee == null);
-                foreach (var line in PageRows(filtered))
+                    ? DividendMerge.Rows(newestFirst)
+                    : [.. newestFirst.Select(t => new[] { t })];
+                ledger = LedgerReport.Filter(lines, t =>
+                {
+                    var day = t.Day.ToString("yyyy-MM-dd");
+                    var inMonth = _month.SelectedIndex <= 0
+                                  || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string;
+                    var searchable = $"{t.Action} {ActionName(t.Action)} {t.Note} {t.Method} {day}";
+                    return inMonth && ActivityFilter.Matches(selected, t.Action) && Match(t.Symbol, searchable);
+                });
+                foreach (var (line, cash, fee) in PageRows(ledger.Lines))
                 {
                     var t = line[0];
                     var merged = line.Length > 1;
-                    var fee = line.Sum(x => x.Fee ?? 0) / 100m
-                              - (merged ? line.Where(x => DividendMerge.Tax(x.Action)).Sum(x => x.Cash) : 0);
                     var delete = Btn("删除", () => Delete(t));
                     delete.FontSize = 12;
                     delete.Padding = new Thickness(10, 4);
@@ -548,7 +575,7 @@ internal partial class MainWindow : Window
                     delete.LostFocus += (_, _) => delete.Opacity = 0;
                     Add(t.Day.ToString("yyyy-MM-dd"), t.Symbol, ActionName(t.Action), t.Qty == 0 ? "" : D(t.Qty),
                         t.Price == 0 ? "" : D(t.Price),
-                        fee == 0 ? "" : F(fee), F(line.Sum(x => x.Cash)), t.Note,
+                        fee == 0 ? "" : F(fee), F(cash), t.Note,
                         // 合并行不提供删除，关闭合并后逐条删除。
                         merged ? Label("") : delete);
                     var meta = $"原始操作  {t.Action}\n添加方式  {t.Method}\n添加时间  " +
@@ -592,15 +619,16 @@ internal partial class MainWindow : Window
         _search.IsVisible = _page != 3;
         _selects.IsVisible = _group.IsVisible = _activity.IsVisible = _month.IsVisible = _pager.IsVisible = _page == 2;
         var matches = _content.Children.Count - 1;
-        _countLabel.Text = _page == 2
-            ? $"匹配 {filteredCount} / {_rows.Count} 笔交易    ·    净额合计  {F(filteredCash)} USD    ·    {(_merge.IsChecked == true ? "手续费/税费" : "手续费")}合计  {F(filteredFees)} USD"
+        var feeLabel = _merge.IsChecked == true ? "手续费/税费" : "手续费";
+        _countLabel.Text = ledger != null
+            ? $"匹配 {ledger.Count} / {_rows.Count} 笔交易    ·    净额合计  {F(ledger.Cash)} USD    ·    {feeLabel}合计  {F(ledger.Fees)} USD"
             : $"{matches} 项";
-        if (_page == 2 && unknownFees > 0)
+        if (ledger is { UnknownFees: > 0 })
         {
-            _countLabel.Text += $"    ·    {unknownFees} 笔买卖无手续费记录";
+            _countLabel.Text += $"    ·    {ledger.UnknownFees} 笔买卖无手续费记录";
         }
 
-        var unpriced = _page == 0 ? Holdings().Count(h => h.Price == null) : 0;
+        var unpriced = holdings.Count(h => h.Price == null);
         if (unpriced > 0)
         {
             _countLabel.Text += $"    ·    {unpriced} 项缺报价，未计入占比";
@@ -648,7 +676,7 @@ internal partial class MainWindow : Window
         // 一行是否通过类别、证券和搜索词筛选。
         bool Match(string s, string more = "")
         {
-            var kind = _book.assets.GetValueOrDefault(s)?.kind ?? "资金及其他";
+            var kind = _book.Assets.GetValueOrDefault(s)?.Kind ?? "资金及其他";
             return (_categories.Count == 0 || _categories.Contains(kind))
                    && (_group.SelectedIndex <= 0 || kind == _group.SelectedItem?.ToString()) &&
                    (_exact == null || s == _exact)

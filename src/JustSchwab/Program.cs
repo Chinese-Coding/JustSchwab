@@ -7,13 +7,17 @@ using JustSchwab.Views;
 
 namespace JustSchwab;
 
-// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
+/// <summary>
+/// 程序入口。启动顺序：确定数据目录 → 开日志、挂全局异常处理 → （Linux 首次运行时）自动导入 → 打开主窗口。
+/// </summary>
 internal class Program : Application
 {
     public static readonly string Root = DataDirectory();
 
-    // 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
-    // 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
+    /// <summary>
+    /// 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
+    /// 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
+    /// </summary>
     private static string DataDirectory()
     {
         if (!OperatingSystem.IsWindows())
@@ -32,6 +36,7 @@ internal class Program : Application
 
     private static readonly string FileName = Path.Combine(Root, "JustSchwab.sqlite");
 
+    /// <summary>初始化日志和账本，启动桌面应用。</summary>
     [STAThread]
     private static void Main(string[] args)
     {
@@ -52,8 +57,8 @@ internal class Program : Application
                 _ = new Book(rows);
                 using var db = new Store(FileName);
                 db.Save([], rows);
+                Log.Info($"自动导入成功：{rows.Count} 笔");
             }
-            Log.Info("数据导入成功");
         }
 
         // --init：只做上面的初始化，不打开界面。
@@ -78,12 +83,14 @@ internal class Program : Application
         }
     }
 
+    /// <summary>加载应用主题与样式。</summary>
     public override void Initialize()
     {
         Styles.Add(MainWindow.AppTheme());
         RequestedThemeVariant = MainWindow.StartupTheme();
     }
 
+    /// <summary>在桌面生命周期中创建主窗口。</summary>
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)

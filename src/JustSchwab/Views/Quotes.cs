@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
-using JustSchwab.Data;
 using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
+/// <summary>持仓报价的刷新与状态显示。</summary>
 internal partial class MainWindow
 {
     // 这个文件存在表示用户关闭了“启动时更新”。
@@ -14,7 +14,9 @@ internal partial class MainWindow
     private Dictionary<string, string> _quoteTimes = new();
     private bool _closed;
 
-    // 搭建底部状态栏（外观、自动更新开关、刷新按钮）。
+    /// <summary>
+    /// 搭建底部状态栏（外观、自动更新开关、刷新按钮）。
+    /// </summary>
     private void SetupQuotes(DockPanel root, bool updateOnStartup)
     {
         var auto = new CheckBox { Content = "启动时更新", IsChecked = updateOnStartup, FontSize = 12 };
@@ -29,11 +31,14 @@ internal partial class MainWindow
                 }
                 else
                 {
-                    File.WriteAllText(Offline, "");
+                    await File.WriteAllTextAsync(Offline, "");
                 }
+
+                Log.Info("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
             }
             catch (Exception ex)
             {
+                Log.Error("无法保存行情偏好", ex);
                 await Message("无法保存行情偏好", ex.Message);
             }
         };
@@ -65,7 +70,9 @@ internal partial class MainWindow
         };
     }
 
-    // 并发查询所有持仓的报价（最多同时 3 个），成功的写入账本，失败的保留原值。
+    /// <summary>
+    /// 并发查询所有持仓的报价（最多同时 3 个），成功的写入账本，失败的保留原值。
+    /// </summary>
     private async Task UpdateQuotes()
     {
         if (!_refresh.IsEnabled)
@@ -76,36 +83,11 @@ internal partial class MainWindow
         _refresh.IsEnabled = false;
         _quoteStatus.Text = "正在查询 Yahoo Finance…";
         var snapshot = _rows;
-        var holdings = _book.assets.Values.Where(p => p.qty != 0).ToList();
+        var holdings = _book.OpenPositions();
         Log.Info($"开始更新报价：{holdings.Count} 项持仓");
         try
         {
-            using var limit = new SemaphoreSlim(3);
-            var results = await Task.WhenAll(holdings.Select(async p =>
-            {
-                await limit.WaitAsync();
-                try
-                {
-                    var ticker = Market.Ticker(p.kind, p.code);
-                    if (ticker == null)
-                    {
-                        return (Code: p.code, Price: 0m, Time: "", Error: "需手填或导入");
-                    }
-
-                    var quote = await Market.Fetch(ticker);
-                    return (Code: p.code, quote.Price, Time: Store.UtcText(quote.Time),
-                        Error: "");
-                }
-                catch (Exception e)
-                {
-                    Log.Error("报价查询失败：" + p.code, e);
-                    return (Code: p.code, Price: 0m, Time: "", Error: e.Message);
-                }
-                finally
-                {
-                    limit.Release();
-                }
-            }));
+            var (decimals, dictionary, bad) = await QuoteUpdate.FetchAll(holdings);
             if (_closed)
             {
                 return;
@@ -119,25 +101,23 @@ internal partial class MainWindow
                 return;
             }
 
-            var good = results.Where(r => r.Price > 0).ToList();
-            if (good.Count > 0)
+            if (decimals.Count > 0)
             {
-                _db.Save(_rows, [], prices: good.ToDictionary(r => r.Code, r => r.Price),
-                    timestamps: good.ToDictionary(r => r.Code, r => r.Time));
+                _db.Save(_rows, [], prices: decimals, timestamps: dictionary);
                 Reload();
             }
 
-            var bad = results.Where(r => r.Price == 0).ToList();
-            Log.Info($"报价更新结束：成功 {good.Count}，未更新 {bad.Count}");
+            Log.Info($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
+            var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
-                Log.Warn("未更新的代码：" + string.Join("、", bad.Select(r => r.Code)));
+                Log.Warn("未更新的代码：" + failedCodes);
             }
 
-            _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
+            _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {decimals.Count}/{holdings.Count} 项，报价可能延迟"
                                 + (bad.Count == 0
                                     ? ""
-                                    : "   ·   未更新（保留原值） " + string.Join("、", bad.Select(r => r.Code)));
+                                    : "   ·   未更新（保留原值） " + failedCodes);
             ToolTip.SetTip(_quoteStatus, string.Join("\n", bad.Select(r => r.Code + "  " + r.Error)));
         }
         catch (Exception ex)
