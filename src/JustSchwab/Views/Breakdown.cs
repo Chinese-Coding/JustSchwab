@@ -77,7 +77,7 @@ internal partial class MainWindow
     private StackPanel Breakdown(bool income)
     {
         var body = new StackPanel { Spacing = 10 };
-        var total = DetailLine("全部记录合计   /   USD", income ? _book.income : _book.real, true);
+        var total = DetailLine("全部记录合计   /   USD", income ? _book.Income : _book.Real, true);
         body.Children.Add(total);
         var help = Label(income
             ? "股息按税前金额列示，再投资买入不重复计入收入。"

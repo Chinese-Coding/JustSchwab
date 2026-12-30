@@ -79,8 +79,8 @@ internal static partial class Market
             || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
             || expiry < earliest
             || !decimal.TryParse(parts[2], out var strike)
-            || !OptionRootRegex().IsMatch(parts[0]) ||
-            parts[3] is not ("P" or "C")
+            || !OptionRootRegex().IsMatch(parts[0])
+            || parts[3] is not ("P" or "C")
            )
         {
             return null;

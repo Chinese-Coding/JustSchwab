@@ -54,8 +54,8 @@ internal static class Entry
             qty = price = 0;
         }
 
-        var asset = new Position(symbol) { qty = qty };
-        if ((action.Contains(" to ") || expiry) && asset.kind != "期权")
+        var asset = new Position(symbol) { Qty = qty };
+        if ((action.Contains(" to ") || expiry) && asset.Kind != "期权")
         {
             throw new Exception("请填写完整期权合约");
         }
@@ -104,7 +104,7 @@ internal static class Entry
         {
             var symbol = Trade.Code(row["Symbol"]);
             // 嘉信用这几种写法表示没有价格。
-            if (book.assets.ContainsKey(symbol) && row["Price"] is not ("" or "--" or "N/A" or "-"))
+            if (book.Assets.ContainsKey(symbol) && row["Price"] is not ("" or "--" or "N/A" or "-"))
             {
                 prices[symbol] = Trade.Number(row["Price"]);
             }

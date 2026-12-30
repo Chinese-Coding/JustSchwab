@@ -35,7 +35,8 @@ internal static class HistoryFill
     /// <returns>每个缺价格的代码一项。</returns>
     public static List<MissingClose> FindMissing(
         IReadOnlyList<Trade> rows, DateOnly today,
-        Func<MonthBook, Func<string, decimal?>> priceAt)
+        Func<MonthBook, Func<string, decimal?>> priceAt
+    )
     {
         var missing = new Dictionary<string, MissingClose>();
         foreach (var month in Valuation.Months(rows, today))
@@ -48,11 +49,11 @@ internal static class HistoryFill
 
             foreach (var position in month.Missing(priceAt(month)))
             {
-                if (!missing.TryGetValue(position.code, out var item))
+                if (!missing.TryGetValue(position.Code, out var item))
                 {
-                    var ticker = Market.Ticker(position.kind, position.code, true);
-                    item = new MissingClose(position.code, ticker, []);
-                    missing.Add(position.code, item);
+                    var ticker = Market.Ticker(position.Kind, position.Code, true);
+                    item = new MissingClose(position.Code, ticker, []);
+                    missing.Add(position.Code, item);
                 }
 
                 item.MonthEnds.Add(month.End);

@@ -23,7 +23,8 @@ internal partial record Trade(
     string Source,
     long Id = 0,
     DateTimeOffset? Added = null,
-    long? Fee = null)
+    long? Fee = null
+)
 {
     public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal Cash => Dollars(Cents);
@@ -141,10 +142,10 @@ internal partial record Trade(
         }
         else
         {
-            foreach (var row in Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount"))
-            {
-                trades.Add(Parse(row, "CSV"));
-            }
+            trades.AddRange(
+                Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount")
+                    .Select(row => Parse(row, "CSV"))
+            );
         }
 
         // 先倒序再按日期稳定排序，使同一天内的交易顺序与文件中相反（嘉信文件是新的在前）。

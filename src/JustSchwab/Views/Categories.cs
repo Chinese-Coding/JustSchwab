@@ -31,10 +31,10 @@ internal partial class MainWindow
     /// </summary>
     private void CategoryChips()
     {
-        List<Position> assets = [.. _book.assets.Values.Where(p => (p.qty != 0) == (_page == 0))];
+        List<Position> assets = [.. _book.Assets.Values.Where(p => (p.Qty != 0) == (_page == 0))];
         foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
         {
-            var count = kind == "全部" ? assets.Count : assets.Count(p => p.kind == kind);
+            var count = kind == "全部" ? assets.Count : assets.Count(p => p.Kind == kind);
             var active = kind == "全部" ? _categories.Count == 0 : _categories.Contains(kind);
             if (kind == "未分类" && !active && count == 0)
             {
@@ -57,18 +57,18 @@ internal partial class MainWindow
     /// </summary>
     private Control AssetLink(Position p)
     {
-        var link = Click(p.code, () => OpenLedger(p.code));
+        var link = Click(p.Code, () => OpenLedger(p.Code));
         link.Foreground = Link;
         link.Background = Brushes.Transparent;
         link.FontWeight = FontWeight.SemiBold;
         link.Padding = new Thickness(0, 5);
-        ToolTip.SetTip(link, "查看 " + p.code + " 的交易流水");
-        if (p.kind is "美国国债" or "期权")
+        ToolTip.SetTip(link, "查看 " + p.Code + " 的交易流水");
+        if (p.Kind is "美国国债" or "期权")
         {
             return link;
         }
 
-        var kind = Click(p.kind + " ▾", () =>
+        var kind = Click(p.Kind + " ▾", () =>
         {
         });
         kind.FontSize = 12;
@@ -83,12 +83,12 @@ internal partial class MainWindow
             {
                 try
                 {
-                    _db.SetCategory(p.code, choice);
+                    _db.SetCategory(p.Code, choice);
                     Reload();
                 }
                 catch (Exception ex)
                 {
-                    Services.Log.Error("无法保存分类：" + p.code, ex);
+                    Services.Log.Error("无法保存分类：" + p.Code, ex);
                     await Message("无法保存分类", ex.Message);
                 }
             };

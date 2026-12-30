@@ -33,11 +33,7 @@ internal static class Returns
             return null;
         }
 
-        var moves = new List<Move>();
-        foreach (var transfer in transfers)
-        {
-            moves.Add(new Move(transfer.Day, transfer.Cash));
-        }
+        var moves = transfers.Select(transfer => new Move(transfer.Day, transfer.Cash)).ToList();
 
         return Solve(moves, today, DaysPerYear, value);
     }
@@ -49,14 +45,10 @@ internal static class Returns
     public static double? Period(IEnumerable<Trade> transfers, decimal startValue, decimal endValue,
         DateOnly start, DateOnly end)
     {
-        var moves = new List<Move>();
-        foreach (var transfer in transfers)
-        {
-            if (transfer.Day > start && transfer.Day <= end)
-            {
-                moves.Add(new Move(transfer.Day, transfer.Cash));
-            }
-        }
+        var moves = (from transfer in transfers
+                where transfer.Day > start && transfer.Day <= end
+                select new Move(transfer.Day, transfer.Cash)
+            ).ToList();
 
         if (startValue != 0)
         {
@@ -84,9 +76,6 @@ internal static class Returns
             flows.Add((periods, (double)move.Amount));
         }
 
-        // x = ln(1 + r)，在 r 为 -99.9999% 到约 1,000,000 倍之间二分。
-        double Gap(double x) => flows.Sum(f => f.Amount * Math.Exp(x * f.Time)) - (double)value;
-
         double low = Math.Log(MinGrowth), high = Math.Log(MaxGrowth);
         var below = Gap(low);
         // 两端同号（或溢出）说明区间内找不到解。
@@ -109,5 +98,8 @@ internal static class Returns
         }
 
         return Math.Exp((low + high) / 2) - 1;
+
+        // x = ln(1 + r)，在 r 为 -99.9999% 到约 1,000,000 倍之间二分。
+        double Gap(double x) => flows.Sum(f => f.Amount * Math.Exp(x * f.Time)) - (double)value;
     }
 }

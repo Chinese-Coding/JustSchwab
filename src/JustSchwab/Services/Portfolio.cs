@@ -12,16 +12,16 @@ namespace JustSchwab.Services;
 internal record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
 {
     /// <summary>每报价单位的持仓成本。</summary>
-    public decimal AveragePrice => Position.basis / Position.Units;
+    public decimal AveragePrice => Position.Basis / Position.Units;
 
     /// <summary>扣除该证券已实现交易盈亏后的回本价。</summary>
-    public decimal BreakEvenPrice => (Position.basis - Position.real) / Position.Units;
+    public decimal BreakEvenPrice => (Position.Basis - Position.Real) / Position.Units;
 
     /// <summary>浮动盈亏。</summary>
-    public decimal? Floating => Value - Position.basis;
+    public decimal? Floating => Value - Position.Basis;
 
     /// <summary>浮动收益率。空头的成本是负数，除以绝对值，使收益率和盈亏同号。</summary>
-    public decimal? Return => Position.basis == 0 ? null : Floating / Math.Abs(Position.basis);
+    public decimal? Return => Position.Basis == 0 ? null : Floating / Math.Abs(Position.Basis);
 
     /// <summary>浮动盈亏、已实现盈亏和分配之和。</summary>
     public decimal? Total => Floating + Position.RealizedTotal;
@@ -38,26 +38,19 @@ internal static class Portfolio
     /// <summary>汇总当前账户，累计盈亏扣除净入金。</summary>
     public static AccountSummary Summary(Book book, IReadOnlyDictionary<string, decimal> prices, DateOnly today)
     {
-        var missing = book.OpenPositions().Count(p => !prices.ContainsKey(p.code));
+        var missing = book.OpenPositions().Count(p => !prices.ContainsKey(p.Code));
         var total = Valuation.AccountValue(book, Valuation.PriceFrom(prices));
-        var rate = total is { } value ? Returns.Annualized(book.transfers, value, today) : null;
-        return new AccountSummary(total, total - book.net, rate, missing);
+        var rate = total is { } value ? Returns.Annualized(book.Transfers, value, today) : null;
+        return new AccountSummary(total, total - book.Net, rate, missing);
     }
 
     /// <summary>按剩余成本绝对值和最近交易日倒序列出清仓证券，同值保留账本顺序。</summary>
     public static IEnumerable<Position> Closed(Book book)
     {
-        var closed = new List<Position>();
-        foreach (var position in book.assets.Values)
-        {
-            if (position.qty == 0)
-            {
-                closed.Add(position);
-            }
-        }
+        var closed = book.Assets.Values.Where(position => position.Qty == 0).ToList();
 
-        var byCost = closed.OrderByDescending(p => Math.Abs(p.basis));
-        return byCost.ThenByDescending(p => p.last);
+        var byCost = closed.OrderByDescending(p => Math.Abs(p.Basis));
+        return byCost.ThenByDescending(p => p.Last);
     }
 
     /// <summary>
@@ -74,7 +67,7 @@ internal static class Portfolio
         var longValue = 0m;
         foreach (var position in book.OpenPositions())
         {
-            var price = priceFor(position.code);
+            var price = priceFor(position.Code);
             var value = position.MarketValue(price);
             priced.Add(new HoldingRow(position, price, value, null));
             if (value > 0)
@@ -83,12 +76,6 @@ internal static class Portfolio
             }
         }
 
-        var result = new List<HoldingRow>();
-        foreach (var row in priced)
-        {
-            result.Add(row with { Share = row.Value > 0 ? row.Value / longValue : null });
-        }
-
-        return result;
+        return [.. priced.Select(row => row with { Share = row.Value > 0 ? row.Value / longValue : null })];
     }
 }

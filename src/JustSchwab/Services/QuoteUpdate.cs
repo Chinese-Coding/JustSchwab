@@ -68,20 +68,20 @@ internal static class QuoteUpdate
         await limit.WaitAsync();
         try
         {
-            var ticker = Market.Ticker(position.kind, position.code);
+            var ticker = Market.Ticker(position.Kind, position.Code);
             if (ticker == null)
             {
-                return new QuoteResult(position.code, 0m, "", "需手填或导入");
+                return new QuoteResult(position.Code, 0m, "", "需手填或导入");
             }
 
             var quote = await Market.Fetch(ticker);
-            Log.Info("Yahoo 报价查询成功：" + position.code);
-            return new QuoteResult(position.code, quote.Price, Store.UtcText(quote.Time), "");
+            Log.Info("Yahoo 报价查询成功：" + position.Code);
+            return new QuoteResult(position.Code, quote.Price, Store.UtcText(quote.Time), "");
         }
         catch (Exception e)
         {
-            Log.Error("报价查询失败：" + position.code, e);
-            return new QuoteResult(position.code, 0m, "", e.Message);
+            Log.Error("报价查询失败：" + position.Code, e);
+            return new QuoteResult(position.Code, 0m, "", e.Message);
         }
         finally
         {

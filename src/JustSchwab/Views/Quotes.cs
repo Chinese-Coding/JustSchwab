@@ -31,7 +31,7 @@ internal partial class MainWindow
                 }
                 else
                 {
-                    File.WriteAllText(Offline, "");
+                    await File.WriteAllTextAsync(Offline, "");
                 }
 
                 Log.Info("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
@@ -87,7 +87,7 @@ internal partial class MainWindow
         Log.Info($"开始更新报价：{holdings.Count} 项持仓");
         try
         {
-            var results = await QuoteUpdate.FetchAll(holdings);
+            var (decimals, dictionary, bad) = await QuoteUpdate.FetchAll(holdings);
             if (_closed)
             {
                 return;
@@ -101,22 +101,20 @@ internal partial class MainWindow
                 return;
             }
 
-            var good = results.Prices;
-            if (good.Count > 0)
+            if (decimals.Count > 0)
             {
-                _db.Save(_rows, [], prices: good, timestamps: results.Times);
+                _db.Save(_rows, [], prices: decimals, timestamps: dictionary);
                 Reload();
             }
 
-            var bad = results.Failed;
-            Log.Info($"报价更新结束：成功 {good.Count}，未更新 {bad.Count}");
+            Log.Info($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
             var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
                 Log.Warn("未更新的代码：" + failedCodes);
             }
 
-            _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {good.Count}/{holdings.Count} 项，报价可能延迟"
+            _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {decimals.Count}/{holdings.Count} 项，报价可能延迟"
                                 + (bad.Count == 0
                                     ? ""
                                     : "   ·   未更新（保留原值） " + failedCodes);

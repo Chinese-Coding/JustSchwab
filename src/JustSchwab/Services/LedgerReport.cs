@@ -25,7 +25,7 @@ internal static class LedgerReport
     /// </summary>
     /// <param name="line">一行里的交易。</param>
     /// <returns>手续费（美元）。</returns>
-    public static decimal Fee(IReadOnlyList<Trade> line)
+    private static decimal Fee(IReadOnlyList<Trade> line)
     {
         var fee = 0m;
         foreach (var trade in line)

@@ -74,11 +74,13 @@ internal class Store : IDisposable
 
         using var c = _db.CreateCommand();
         c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
-        if (c.ExecuteScalar() is not "TEXT")
+        if (c.ExecuteScalar() is "TEXT")
         {
-            _db.Dispose();
-            throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
+            return;
         }
+
+        _db.Dispose();
+        throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
     }
 
     /// <summary>
@@ -448,9 +450,9 @@ internal class Store : IDisposable
         using var r = c.ExecuteReader();
         while (r.Read())
         {
-            if (book.assets.TryGetValue(r.GetString(0), out var p) && p.kind is "股票" or "基金" or "未分类")
+            if (book.Assets.TryGetValue(r.GetString(0), out var p) && p.Kind is "股票" or "基金" or "未分类")
             {
-                p.kind = r.GetString(1);
+                p.Kind = r.GetString(1);
             }
         }
     }

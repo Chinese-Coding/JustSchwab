@@ -7,29 +7,29 @@ namespace JustSchwab.Models;
 /// </summary>
 internal partial class Position(string code)
 {
-    public readonly string code = code;
+    public readonly string Code = code;
 
     // 持仓数量，负数表示空头。
-    public decimal qty;
+    public decimal Qty;
     // 当前持仓的成本；空头时是开仓收入，记为负数。
-    public decimal basis;
+    public decimal Basis;
     // 已实现交易盈亏
-    public decimal real;
+    public decimal Real;
     // 这只证券的股息及扣税等净额。
-    public decimal income;
+    public decimal Income;
 
     /// <summary>已实现的交易盈亏和税后分配，清仓后即为总盈亏。</summary>
-    public decimal RealizedTotal => real + income;
+    public decimal RealizedTotal => Real + Income;
 
     // 先按代码格式猜类别；股票/基金之后由 Book 根据备注判断，或由用户手动指定。
-    public string kind = OptionCodeRegex().IsMatch(code) ? "期权"
+    public string Kind = OptionCodeRegex().IsMatch(code) ? "期权"
         : TreasuryCodeRegex().IsMatch(code) ? "美国国债" : "未分类";
 
     private const decimal SharesPerContract = 100m;
     private const decimal PerFaceDollar = .01m;
 
     // 换算成“价格 × 多少”里的乘数：一张期权对应 100 股；国债按每 100 美元面值报价，所以乘 0.01。
-    public decimal Units => qty * kind switch
+    public decimal Units => Qty * Kind switch
     {
         "期权" => SharesPerContract,
         "美国国债" => PerFaceDollar,
@@ -40,8 +40,8 @@ internal partial class Position(string code)
     public decimal? MarketValue(decimal? price) => Units * price;
 
     // expired：最后一笔持仓变动是否为期权到期。last：最后一次持仓变动的日期。
-    public bool expired;
-    public DateOnly last;
+    public bool Expired;
+    public DateOnly Last;
 
     /// <summary>匹配嘉信和紧凑格式的期权合约。</summary>
     [GeneratedRegex(@"( \d{1,2}/\d{1,2}/\d{4} [\d.]+ [CP]$|\d{6}[CP]\d{8}$)")]

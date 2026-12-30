@@ -99,13 +99,13 @@ internal static class MonthlyReport
         // 本月还没过完，收益率算到今天。
         var end = month.Current ? today : month.End;
         var rate = opening.Value is { } startValue && endValue is { } value
-            ? Returns.Period(after.transfers, startValue, value, opening.End, end)
+            ? Returns.Period(after.Transfers, startValue, value, opening.End, end)
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
         decimal? fees = trades.All(t => t.Fee == null) ? null : Trade.Dollars(trades.Sum(t => t.Fee ?? 0));
         return new ReportRow(
-            month, isYear, after.net - before.net, after.real - before.real,
-            after.income - before.income, after.cash, fees, endValue, rate
+            month, isYear, after.Net - before.Net, after.Real - before.Real,
+            after.Income - before.Income, after.Cash, fees, endValue, rate
         );
     }
 }

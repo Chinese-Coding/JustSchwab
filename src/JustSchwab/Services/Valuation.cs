@@ -20,7 +20,7 @@ internal record MonthBook(DateOnly End, Book Book, bool Current)
     /// </summary>
     /// <param name="price">按代码取价，查不到返回 null。</param>
     /// <returns>查不到价格的持仓。</returns>
-    public List<Position> Missing(Func<string, decimal?> price) => [.. Holdings.Where(p => price(p.code) == null)];
+    public List<Position> Missing(Func<string, decimal?> price) => [.. Holdings.Where(p => price(p.Code) == null)];
 
     /// <summary>
     /// 月末账户估值。
@@ -43,15 +43,15 @@ internal static class Valuation
     /// <returns>缺价格或账本有待核对项时返回 null，避免给出错误数字。</returns>
     public static decimal? AccountValue(Book book, Func<string, decimal?> price)
     {
-        if (book.issues.Count > 0)
+        if (book.Issues.Count > 0)
         {
             return null;
         }
 
-        var total = book.cash;
+        var total = book.Cash;
         foreach (var position in book.OpenPositions())
         {
-            if (position.MarketValue(price(position.code)) is not { } value)
+            if (position.MarketValue(price(position.Code)) is not { } value)
             {
                 return null;
             }
@@ -83,12 +83,9 @@ internal static class Valuation
         IReadOnlyDictionary<(string, DateOnly), decimal> closes
     )
     {
-        if (month.Current)
-        {
-            return PriceFrom(quotes);
-        }
-
-        return code => closes.TryGetValue((code, month.End), out var close) ? close : null;
+        return month.Current
+            ? PriceFrom(quotes)
+            : code => closes.TryGetValue((code, month.End), out var close) ? close : null;
     }
 
     /// <summary>

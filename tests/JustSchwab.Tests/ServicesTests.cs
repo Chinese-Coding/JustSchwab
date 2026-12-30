@@ -64,7 +64,7 @@ public class ServicesTests
         ]);
 
         var rows = Portfolio.Holdings(book, new Dictionary<string, decimal> { ["AAA"] = 10, ["BBB"] = 10 })
-            .ToDictionary(r => r.Position.code);
+            .ToDictionary(r => r.Position.Code);
 
         Assert.Equal(.25m, rows["AAA"].Share);
         Assert.Equal(.75m, rows["BBB"].Share);

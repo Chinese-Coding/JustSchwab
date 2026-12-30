@@ -119,17 +119,17 @@ internal partial class MainWindow
     {
         var form = new StackPanel { Spacing = 10 };
         var inputs = new List<(string Code, TextBox Box)>();
-        foreach (var p in month.Holdings.OrderBy(p => p.code))
+        foreach (var p in month.Holdings.OrderBy(p => p.Code))
         {
-            var saved = PriceAt(month)(p.code);
+            var saved = PriceAt(month)(p.Code);
             var box = new TextBox
             {
                 Text = saved is { } value ? D(value) : "",
-                Watermark = p.kind == "美国国债" ? "每百美元面值的价格" : "美元"
+                Watermark = p.Kind == "美国国债" ? "每百美元面值的价格" : "美元"
             };
-            form.Children.Add(Label($"{p.code}    持仓 {D(p.qty)}", 13));
+            form.Children.Add(Label($"{p.Code}    持仓 {D(p.Qty)}", 13));
             form.Children.Add(box);
-            inputs.Add((p.code, box));
+            inputs.Add((p.Code, box));
         }
 
         return Dialog($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
@@ -202,7 +202,7 @@ internal partial class MainWindow
     {
         var missing = month.Missing(PriceAt(month)).Count;
         var text = value != null ? F(value) : missing > 0 ? $"缺 {missing} 项价格" : "—";
-        if (month.Current || month.Holdings.Count == 0 || month.Book.issues.Count > 0)
+        if (month.Current || month.Holdings.Count == 0 || month.Book.Issues.Count > 0)
         {
             return text;
         }

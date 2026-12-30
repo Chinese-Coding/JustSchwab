@@ -19,18 +19,18 @@ internal partial class MainWindow
         if (_sort == "证券 / 合约")
         {
             return _ascending
-                ? holdings.OrderBy(h => h.Position.code, StringComparer.Ordinal)
-                : holdings.OrderByDescending(h => h.Position.code, StringComparer.Ordinal);
+                ? holdings.OrderBy(h => h.Position.Code, StringComparer.Ordinal)
+                : holdings.OrderByDescending(h => h.Position.Code, StringComparer.Ordinal);
         }
 
         Func<HoldingRow, decimal?> key = _sort switch
         {
-            "成本" => h => h.Position.basis,
+            "成本" => h => h.Position.Basis,
             "占比" => h => h.Share,
             "浮动盈亏" => h => h.Floating,
             "收益率" => h => h.Return,
-            "已实现" => h => h.Position.real,
-            "税后分配" => h => h.Position.income,
+            "已实现" => h => h.Position.Real,
+            "税后分配" => h => h.Position.Income,
             "总盈亏" => h => h.Total,
             _ => h => h.Value
         };
@@ -46,7 +46,7 @@ internal partial class MainWindow
             }
 
             var order = _ascending ? Nullable.Compare(a, b) : Nullable.Compare(b, a);
-            return order != 0 ? order : string.CompareOrdinal(left.Position.code, right.Position.code);
+            return order != 0 ? order : string.CompareOrdinal(left.Position.Code, right.Position.Code);
         });
         return rows;
     }

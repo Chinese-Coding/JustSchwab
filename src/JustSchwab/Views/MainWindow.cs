@@ -269,7 +269,7 @@ internal partial class MainWindow : Window
         _summary.Children.Clear();
         var summary = Portfolio.Summary(_book, _prices, _today());
         var missing = summary.Missing;
-        var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
+        var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.Issues.Count > 0 ? $"账本有 {_book.Issues.Count} 项待核对" : "";
         Stat("账户估值", F(summary.Value), hint: unknown);
         Stat("累计总盈亏", F(summary.Profit), true, hint: unknown);
         var rate = summary.Annualized;
@@ -277,12 +277,12 @@ internal partial class MainWindow : Window
         Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
         ToolTip.SetTip(_summary.Children[^1],
             $"资金加权年化收益率（XIRR）：按每笔出入金的日期和当前账户估值计算。首笔出入金不满 {Returns.MinimumDays} 天时不显示。");
-        Stat("已实现交易盈亏", F(_book.real), true, false);
-        Stat("税后股息及其他", F(_book.income), true, true);
-        Stat("净入金", F(_book.net));
-        Stat("流水现金", F(_book.cash));
-        _status.Text = $"{_rows.Count} 笔交易    ·    本地账本    " + string.Join("   ", _book.issues.Take(3));
-        ToolTip.SetTip(_status, _db.DataSource + "\n" + string.Join("\n", _book.issues));
+        Stat("已实现交易盈亏", F(_book.Real), true, false);
+        Stat("税后股息及其他", F(_book.Income), true, true);
+        Stat("净入金", F(_book.Net));
+        Stat("流水现金", F(_book.Cash));
+        _status.Text = $"{_rows.Count} 笔交易    ·    本地账本    " + string.Join("   ", _book.Issues.Take(3));
+        ToolTip.SetTip(_status, _db.DataSource + "\n" + string.Join("\n", _book.Issues));
         Render();
         return;
 
@@ -497,28 +497,28 @@ internal partial class MainWindow : Window
                 Add(SortHeader("证券 / 合约"), "持仓数量", "均价", "回本价", SortHeader("成本"), "报价", SortHeader("市值"),
                     SortHeader("占比"), SortHeader("浮动盈亏"),
                     SortHeader("收益率"), SortHeader("已实现"), SortHeader("税后分配"), SortHeader("总盈亏"));
-                foreach (var h in Sorted(holdings.Where(h => Match(h.Position.code))))
+                foreach (var h in Sorted(holdings.Where(h => Match(h.Position.Code))))
                 {
                     var p = h.Position;
                     var link = AssetLink(p);
-                    var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.code), operation: "编辑报价");
+                    var quote = Btn(h.Price?.ToString("0.####") ?? "录入", () => Quote(p.Code), operation: "编辑报价");
                     quote.FontSize = 13;
                     ToolTip.SetTip(quote,
-                        _quoteTimes.TryGetValue(p.code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
+                        _quoteTimes.TryGetValue(p.Code, out var stamp) ? "行情或录入时间  " + LocalTime(stamp) : "手动填写报价");
                     quote.Padding = new Thickness(8, 3);
                     quote.Background = Brushes.Transparent;
                     quote.Foreground = h.Price == null ? Link : Ink;
                     quote.BorderBrush = Edge;
                     quote.BorderThickness = new Thickness(1);
-                    Add(link, D(p.qty) + p.kind switch
+                    Add(link, D(p.Qty) + p.Kind switch
                         {
                             "期权" => " 张",
                             "美国国债" => " 面值",
                             _ => ""
                         },
-                        h.AveragePrice.ToString("F4"), h.BreakEvenPrice.ToString("F4"), F(p.basis),
+                        h.AveragePrice.ToString("F4"), h.BreakEvenPrice.ToString("F4"), F(p.Basis),
                         quote, F(h.Value), h.Share?.ToString("P1") ?? "—", F(h.Floating), h.Return?.ToString("P1") ?? "—",
-                        F(p.real), F(p.income), F(h.Total));
+                        F(p.Real), F(p.Income), F(h.Total));
                 }
 
                 break;
@@ -528,12 +528,12 @@ internal partial class MainWindow : Window
                 Add("证券 / 合约", "状态", "最后成交", "已实现", "税后分配", "合计");
                 foreach (var p in Portfolio.Closed(_book))
                 {
-                    if (!Match(p.code))
+                    if (!Match(p.Code))
                     {
                         continue;
                     }
 
-                    Add(AssetLink(p), p.expired ? "已到期" : "已清仓", p.last.ToString("yyyy-MM-dd"), F(p.real), F(p.income),
+                    Add(AssetLink(p), p.Expired ? "已到期" : "已清仓", p.Last.ToString("yyyy-MM-dd"), F(p.Real), F(p.Income),
                         F(p.RealizedTotal));
                 }
 
@@ -676,7 +676,7 @@ internal partial class MainWindow : Window
         // 一行是否通过类别、证券和搜索词筛选。
         bool Match(string s, string more = "")
         {
-            var kind = _book.assets.GetValueOrDefault(s)?.kind ?? "资金及其他";
+            var kind = _book.Assets.GetValueOrDefault(s)?.Kind ?? "资金及其他";
             return (_categories.Count == 0 || _categories.Contains(kind))
                    && (_group.SelectedIndex <= 0 || kind == _group.SelectedItem?.ToString()) &&
                    (_exact == null || s == _exact)
