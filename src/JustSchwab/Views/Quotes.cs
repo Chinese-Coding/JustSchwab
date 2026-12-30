@@ -34,11 +34,11 @@ internal partial class MainWindow
                     await File.WriteAllTextAsync(Offline, "");
                 }
 
-                Log.WriteInformation("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
+                Log.Information("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
             }
             catch (Exception ex)
             {
-                Log.WriteError("无法保存行情偏好", ex);
+                Log.Error("无法保存行情偏好", ex);
                 await ShowMessageAsync("无法保存行情偏好", ex.Message);
             }
         };
@@ -84,7 +84,7 @@ internal partial class MainWindow
         _quoteStatus.Text = "正在查询 Yahoo Finance…";
         var snapshot = _rows;
         var holdings = _book.GetOpenPositions();
-        Log.WriteInformation($"开始更新报价：{holdings.Count} 项持仓");
+        Log.Information($"开始更新报价：{holdings.Count} 项持仓");
         try
         {
             var (decimals, dictionary, bad) = await QuoteUpdate.FetchAllAsync(holdings);
@@ -96,22 +96,22 @@ internal partial class MainWindow
             // 查询期间账本被重新加载过，这次结果作废。
             if (snapshot != _rows)
             {
-                Log.WriteWarning("报价结果作废：查询期间账本有变动");
+                Log.Warning("报价结果作废：查询期间账本有变动");
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";
                 return;
             }
 
             if (decimals.Count > 0)
             {
-                _db.Save(_rows, [], prices: decimals, timestamps: dictionary);
+                _db.Save([], prices: decimals, timestamps: dictionary);
                 Reload();
             }
 
-            Log.WriteInformation($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
+            Log.Information($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
             var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
-                Log.WriteWarning("未更新的代码：" + failedCodes);
+                Log.Warning("未更新的代码：" + failedCodes);
             }
 
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {decimals.Count}/{holdings.Count} 项，报价可能延迟"
@@ -122,7 +122,7 @@ internal partial class MainWindow
         }
         catch (Exception ex)
         {
-            Log.WriteError("报价更新失败", ex);
+            Log.Error("报价更新失败", ex);
             _quoteStatus.Text = "更新失败，保留原报价 · " + ex.Message;
         }
         finally

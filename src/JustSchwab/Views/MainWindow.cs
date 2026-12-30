@@ -128,7 +128,7 @@ internal partial class MainWindow : Window
             catch (Exception e)
             {
                 // 报价和估值按钮的标题可能是实际价格或金额。
-                Log.WriteError("操作未完成：" + (operation ?? title), e);
+                Log.Error("操作未完成：" + (operation ?? title), e);
                 await ShowMessageAsync("操作未完成", e.Message);
             }
         };

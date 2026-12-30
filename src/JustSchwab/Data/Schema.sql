@@ -1,6 +1,6 @@
--- 账本格式第 1 版：统一 UTC 写入时间。查询版本：PRAGMA user_version;
+-- 账本格式第 3 版：分别审计报价和分类的新增、修改和删除。查询版本：PRAGMA user_version;
 -- 仅在空库中执行。版本号与 Store.SchemaVersion 同步，旧版和未来版本均不可覆盖。
-PRAGMA user_version = 1;
+PRAGMA user_version = 3;
 -- 已有的表和触发器不会被覆盖：修改定义时要另写迁移（触发器可先 DROP 再 CREATE）。
 
 -- 时间（insert_time、update_time、quote_time）都是 UTC 文本，格式 2026-12-26 05:37:58.925Z。
@@ -20,9 +20,9 @@ CREATE TABLE IF NOT EXISTS trades
     cents       INTEGER,
     note        TEXT,
     source      TEXT,
+    fee         INTEGER,
     insert_time TEXT NOT NULL,
-    update_time TEXT NOT NULL,
-    fee         INTEGER
+    update_time TEXT NOT NULL
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS history ON trades(symbol, day);
@@ -49,14 +49,6 @@ CREATE TABLE IF NOT EXISTS closes
     PRIMARY KEY (symbol, day)
 ) STRICT;
 
-CREATE TRIGGER IF NOT EXISTS close_entered
-    AFTER INSERT ON closes
-    WHEN NEW.source = '手记'
-BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '录入历史价格', NEW.symbol || ' ' || NEW.day || ' ' || NEW.price);
-END;
-
 -- 用户手动指定的证券类别。
 CREATE TABLE IF NOT EXISTS categories
 (
@@ -70,9 +62,9 @@ CREATE TABLE IF NOT EXISTS categories
 CREATE TABLE IF NOT EXISTS audit
 (
     id          INTEGER PRIMARY KEY,
-    insert_time TEXT NOT NULL,
     action      TEXT NOT NULL,
-    detail      TEXT NOT NULL
+    detail      TEXT NOT NULL,
+    insert_time TEXT NOT NULL
 ) STRICT;
 
 CREATE TRIGGER IF NOT EXISTS audit_no_update
@@ -88,6 +80,32 @@ DELETE
 ON audit
 BEGIN
 SELECT RAISE(ABORT, '审计记录不可删除');
+END;
+
+-- 手记历史价格。删除时按被删记录的来源判断。
+CREATE TRIGGER IF NOT EXISTS close_added
+    AFTER INSERT ON closes
+    WHEN NEW.source = '手记'
+BEGIN
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '新增历史价格', NEW.symbol || ' ' || NEW.day || ' ' || NEW.price);
+END;
+
+CREATE TRIGGER IF NOT EXISTS close_changed
+    AFTER UPDATE ON closes
+    WHEN NEW.source = '手记' AND OLD.price <> NEW.price
+BEGIN
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改历史价格',
+            NEW.symbol || ' ' || NEW.day || ' ' || OLD.price || ' → ' || NEW.price);
+END;
+
+CREATE TRIGGER IF NOT EXISTS close_deleted
+    AFTER DELETE ON closes
+    WHEN OLD.source = '手记'
+BEGIN
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除历史价格', OLD.symbol || ' ' || OLD.day || ' ' || OLD.price);
 END;
 
 -- 以下触发器在交易、报价、分类发生增删改时自动写操作记录。
@@ -152,65 +170,48 @@ VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除交易', '#' || OLD.id
     || ' 来源 ' || coalesce(OLD.source, ''));
 END;
 
--- 只在价格确实变化时记录。
-CREATE TRIGGER IF NOT EXISTS quote_set
-    BEFORE INSERT ON quotes
-    WHEN NOT EXISTS(SELECT 1 FROM quotes WHERE symbol=NEW.symbol AND price=NEW.price)
+-- 行情时间可以单独刷新，只有价格变化才记录修改。
+CREATE TRIGGER IF NOT EXISTS quote_added
+    AFTER INSERT ON quotes
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '设置报价', coalesce(NEW.symbol, '')
-    || ' ' || coalesce(NEW.price, '') || coalesce(' 原值 ' || (SELECT price FROM quotes WHERE symbol = NEW.symbol),
-                                                  ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '新增报价', NEW.symbol || ' ' || coalesce(NEW.price, ''));
 END;
 
 CREATE TRIGGER IF NOT EXISTS quote_changed
-    AFTER
-UPDATE ON quotes
+    AFTER UPDATE ON quotes
+    WHEN OLD.price IS NOT NEW.price
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改报价', coalesce(OLD.symbol, '')
-    || ' ' || coalesce(OLD.price, '')
-    || ' → ' || coalesce(NEW.symbol, '')
-    || ' ' || coalesce(NEW.price, ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改报价',
+            NEW.symbol || ' ' || coalesce(OLD.price, '') || ' → ' || coalesce(NEW.price, ''));
 END;
 
 CREATE TRIGGER IF NOT EXISTS quote_deleted
-    AFTER
-DELETE
-ON quotes
+    AFTER DELETE ON quotes
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除报价', coalesce(OLD.symbol, '')
-    || ' ' || coalesce(OLD.price, ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除报价', OLD.symbol || ' ' || coalesce(OLD.price, ''));
 END;
 
-CREATE TRIGGER IF NOT EXISTS category_set
-    BEFORE INSERT ON categories
-    WHEN NOT EXISTS(SELECT 1 FROM categories WHERE symbol=NEW.symbol AND kind=NEW.kind)
+CREATE TRIGGER IF NOT EXISTS category_added
+    AFTER INSERT ON categories
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '设置分类', coalesce(NEW.symbol, '')
-    || ' ' || coalesce(NEW.kind, '') || coalesce(' 原值 ' || (SELECT kind FROM categories WHERE symbol = NEW.symbol),
-                                                 ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '新增分类', NEW.symbol || ' ' || NEW.kind);
 END;
 
 CREATE TRIGGER IF NOT EXISTS category_changed
-    AFTER
-UPDATE ON categories
+    AFTER UPDATE ON categories
+    WHEN OLD.kind <> NEW.kind
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改分类', coalesce(OLD.symbol, '')
-    || ' ' || coalesce(OLD.kind, '')
-    || ' → ' || coalesce(NEW.symbol, '')
-    || ' ' || coalesce(NEW.kind, ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '修改分类', NEW.symbol || ' ' || OLD.kind || ' → ' || NEW.kind);
 END;
 
 CREATE TRIGGER IF NOT EXISTS category_deleted
-    AFTER
-DELETE
-ON categories
+    AFTER DELETE ON categories
 BEGIN
-INSERT INTO audit(insert_time, action, detail)
-VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除分类', coalesce(OLD.symbol, '')
-    || ' ' || coalesce(OLD.kind, ''));
+    INSERT INTO audit(insert_time, action, detail)
+    VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '删除分类', OLD.symbol || ' ' || OLD.kind);
 END;

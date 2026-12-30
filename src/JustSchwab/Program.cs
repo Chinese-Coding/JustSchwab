@@ -35,16 +35,35 @@ internal class Program : Application
 
     private static readonly string FileName = Path.Combine(Root, "JustSchwab.sqlite");
 
+    /// <summary>独占账本旁的锁文件。进程退出后系统释放锁，文件可以保留。</summary>
+    internal static FileStream LockLedger(string path)
+    {
+        return File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
     /// <summary>初始化日志和账本，启动桌面应用。</summary>
     [STAThread]
     private static void Main(string[] args)
     {
         Directory.CreateDirectory(Root);
+        FileStream ledgerLock;
+        try
+        {
+            ledgerLock = LockLedger(FileName);
+        }
+        catch (IOException e)
+        {
+            Console.Error.WriteLine($"无法锁定账本，请检查 JustSchwab 是否已运行。{e.Message}");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        using var instance = ledgerLock;
         Log.Start(Root);
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            Log.WriteError("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
-        TaskScheduler.UnobservedTaskException += (_, e) => Log.WriteError("后台任务异常", e.Exception);
-        Log.WriteInformation("启动 " + typeof(Program).Assembly.GetName().Version);
+            Log.Error("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
+        TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("后台任务异常", e.Exception);
+        Log.Information("启动 " + typeof(Program).Assembly.GetName().Version);
         // 还没有账本，且数据目录里恰好有一个嘉信导出的 CSV 时，直接导入它。
         // new Book(rows) 只用来校验：流水自相矛盾时会抛异常，避免写入坏数据。
         if (!OperatingSystem.IsWindows() && !File.Exists(FileName))
@@ -55,8 +74,8 @@ internal class Program : Application
                 var rows = TradeImporter.ReadFromFile(files[0]);
                 _ = new Book(rows);
                 using var db = new Store(FileName);
-                db.Save([], rows);
-                Log.WriteInformation($"自动导入成功：{rows.Count} 笔");
+                db.Save(rows);
+                Log.Information($"自动导入成功：{rows.Count} 笔");
             }
         }
 
@@ -69,11 +88,11 @@ internal class Program : Application
         try
         {
             AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
-            Log.WriteInformation("退出");
+            Log.Information("退出");
         }
         catch (Exception e)
         {
-            Log.WriteError("程序异常退出", e);
+            Log.Error("程序异常退出", e);
             throw;
         }
         finally
@@ -100,7 +119,7 @@ internal class Program : Application
             }
             catch (InvalidDataException e)
             {
-                Log.WriteError("账本格式不兼容", e);
+                Log.Error("账本格式不兼容", e);
                 life.MainWindow = AppFolders.CreateIncompatibleLedgerWindow(FileName);
             }
         }

@@ -162,11 +162,11 @@ internal partial class MainWindow
             try
             {
                 await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
-                Services.Log.WriteInformation("外观偏好已保存：" + theme.Key);
+                Services.Log.Information("外观偏好已保存：" + theme.Key);
             }
             catch (Exception e)
             {
-                Services.Log.WriteError("无法保存外观偏好", e);
+                Services.Log.Error("无法保存外观偏好", e);
                 await ShowMessageAsync("已切换，无法保存偏好", e.Message);
             }
         };

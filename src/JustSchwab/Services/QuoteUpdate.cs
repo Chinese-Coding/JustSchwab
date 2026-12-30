@@ -75,12 +75,12 @@ internal static class QuoteUpdate
             }
 
             var quote = await Market.FetchQuoteAsync(ticker);
-            Log.WriteInformation("Yahoo 报价查询成功：" + position.Symbol);
+            Log.Information("Yahoo 报价查询成功：" + position.Symbol);
             return new QuoteResult(position.Symbol, quote.Price, Store.FormatUtcTime(quote.Time), "");
         }
         catch (Exception e)
         {
-            Log.WriteError("报价查询失败：" + position.Symbol, e);
+            Log.Error("报价查询失败：" + position.Symbol, e);
             return new QuoteResult(position.Symbol, 0m, "", e.Message);
         }
         finally

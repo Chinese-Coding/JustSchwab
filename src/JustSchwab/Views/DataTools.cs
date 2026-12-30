@@ -41,7 +41,7 @@ internal partial class MainWindow
                 }
                 catch (Exception e)
                 {
-                    Services.Log.WriteError("操作未完成：" + title, e);
+                    Services.Log.Error("操作未完成：" + title, e);
                     await ShowMessageAsync("操作未完成", e.Message);
                 }
             };
@@ -87,7 +87,7 @@ internal partial class MainWindow
                     "恢复前会自动备份当前账本。"),
             "恢复", () =>
             {
-                _db.Restore(path, _rows);
+                _db.Restore(path);
                 Reload();
             });
     }

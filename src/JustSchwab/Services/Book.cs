@@ -187,6 +187,13 @@ internal partial class Book
         }
     }
 
+    /// <summary>校验传入的 trades 是否合法, 如果不合法直接抛异常</summary>
+    public static void ValidateTrades(IEnumerable<Trade> trades)
+    {
+        _ = new Book(trades);
+    }
+
+
     /// <summary>根据证券描述识别基金。</summary>
     [GeneratedRegex(@"\b(ETF|FUND|FUNDS|EXCHANGE TRADED FUND)\b", RegexOptions.IgnoreCase)]
     private static partial Regex GetFundNoteRegex();

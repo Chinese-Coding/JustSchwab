@@ -24,9 +24,18 @@ internal record Trade(
 )
 {
     /// <summary>新建流水，保存时分配主键并填写两个时间。</summary>
-    public Trade(DateOnly tradeDate, string action, string symbol, decimal quantity, decimal price,
-        long netAmountInCents, string note, string source, long? feeInCents = null)
-        : this(0, tradeDate, action, symbol, quantity, price, netAmountInCents, note, source, feeInCents, default, default)
+    public Trade(
+        DateOnly tradeDate,
+        string action,
+        string symbol,
+        decimal quantity,
+        decimal price,
+        long netAmountInCents,
+        string note,
+        string source,
+        long? feeInCents = null
+    ) : this(0, tradeDate, action, symbol, quantity, price,
+        netAmountInCents, note, source, feeInCents, default, default)
     {
     }
 

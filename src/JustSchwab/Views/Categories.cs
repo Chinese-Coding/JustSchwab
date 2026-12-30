@@ -88,7 +88,7 @@ internal partial class MainWindow
                 }
                 catch (Exception ex)
                 {
-                    Services.Log.WriteError("无法保存分类：" + p.Symbol, ex);
+                    Services.Log.Error("无法保存分类：" + p.Symbol, ex);
                     await ShowMessageAsync("无法保存分类", ex.Message);
                 }
             };

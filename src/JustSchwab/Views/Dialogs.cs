@@ -48,7 +48,7 @@ internal partial class MainWindow
             }
             catch (Exception e)
             {
-                Log.WriteError("操作未完成：" + title, e);
+                Log.Error("操作未完成：" + title, e);
                 err.Text = e.Message;
             }
         }, true));
@@ -74,7 +74,7 @@ internal partial class MainWindow
         return ShowDialogAsync("确认删除", CreateLabel($"{t.TradeDate:yyyy-MM-dd}  {GetActionName(t.Action)}  {t.Symbol}   {FormatAmount(t.NetAmountInDollars)}"),
             "删除", () =>
             {
-                _db.Save(_rows, [], t.Id);
+                _db.Save([], t.Id);
                 Reload();
             });
     }
@@ -92,7 +92,7 @@ internal partial class MainWindow
                 throw new Exception("缺少报价");
             }
 
-            _db.Save(_rows, [], prices: new Dictionary<string, decimal> { { s, NumberParser.Parse(price.Text) } });
+            _db.Save([], prices: new Dictionary<string, decimal> { { s, NumberParser.Parse(price.Text) } });
             Reload();
         });
     }
@@ -133,7 +133,7 @@ internal partial class MainWindow
             var t = ManualTradeFactory.Create(new ManualInput(
                 date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", quantity.Text ?? "", price.Text ?? "",
                 fee.Text ?? "", cash.Text ?? "", note.Text ?? ""));
-            _db.Save(_rows, [t]);
+            _db.Save([t]);
             Reload();
             NavigateTo(2);
         });
@@ -177,7 +177,7 @@ internal partial class MainWindow
 
             await ShowDialogAsync("持仓报价", CreateLabel($"更新 {prices.Count} 项，其余保留原报价"), "更新", () =>
             {
-                _db.Save(_rows, [], prices: prices);
+                _db.Save([], prices: prices);
                 Reload();
             });
             return;
@@ -229,7 +229,7 @@ internal partial class MainWindow
                 throw new Exception("未选中交易");
             }
 
-            _db.Save(_rows, selected, fees: fees);
+            _db.Save(selected, fees: fees);
             Reload();
             NavigateTo(2);
         });

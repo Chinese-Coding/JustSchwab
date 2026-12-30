@@ -113,12 +113,12 @@ internal static class HistoryFill
         var filled = 0;
         var from = queries.Min(q => q.MonthEnds.Min()).AddDays(-LookbackDays);
         var to = queries.Max(q => q.MonthEnds.Max());
-        Log.WriteInformation($"开始补齐历史价格：{queries.Count} 个代码，{from:yyyy-MM-dd} 至 {to:yyyy-MM-dd}");
+        Log.Information($"开始补齐历史价格：{queries.Count} 个代码，{from:yyyy-MM-dd} 至 {to:yyyy-MM-dd}");
 
         // SPY 每个交易日都有成交，用它确定各月最后一个交易日，不用自己维护节假日表。
         var calendar = await fetch("SPY", from, to);
         var tradingDays = calendar.Keys;
-        Log.WriteInformation($"SPY 交易日查询完成：{tradingDays.Count} 天");
+        Log.Information($"SPY 交易日查询完成：{tradingDays.Count} 天");
         var lastDays = new Dictionary<DateOnly, DateOnly>();
         foreach (var day in tradingDays.Order())
         {
@@ -140,7 +140,7 @@ internal static class HistoryFill
                 var firstDay = monthEnds.Min().AddDays(-LookbackDays);
                 var lastDate = monthEnds.Max();
                 var bars = await fetch(ticker!, firstDay, lastDate);
-                Log.WriteInformation($"历史日线查询完成：{code}，{bars.Count} 天");
+                Log.Information($"历史日线查询完成：{code}，{bars.Count} 天");
                 if (cancelled())
                 {
                     break;
@@ -157,16 +157,16 @@ internal static class HistoryFill
 
                 store.SaveCloses(found, "Massive");
                 filled += found.Count;
-                Log.WriteInformation($"历史价格保存完成：{code}，需要 {monthEnds.Count} 个，查到 {found.Count} 个");
+                Log.Information($"历史价格保存完成：{code}，需要 {monthEnds.Count} 个，查到 {found.Count} 个");
             }
             catch (Exception e)
             {
-                Log.WriteError("历史价格补齐失败：" + code, e);
+                Log.Error("历史价格补齐失败：" + code, e);
                 failed.Add(code + "  " + e.Message);
             }
         }
 
-        Log.WriteInformation($"补齐历史价格{(cancelled() ? "中止" : "结束")}：保存 {filled} 个价格，{failed.Count} 个代码失败");
+        Log.Information($"补齐历史价格{(cancelled() ? "中止" : "结束")}：保存 {filled} 个价格，{failed.Count} 个代码失败");
         return new FillResult(filled, failed);
     }
 }

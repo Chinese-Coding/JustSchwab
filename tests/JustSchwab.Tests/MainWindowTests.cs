@@ -61,20 +61,21 @@ public class MainWindowTests
 
     private sealed class Screen : IDisposable
     {
+        private readonly TempLedger _ledger = new();
         public readonly MainWindow Window;
 
         public Screen(bool empty = false, Dictionary<string, decimal>? prices = null,
             Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
         {
-            var store = new Store(":memory:");
+            var store = new Store(_ledger.FileName);
             if (!empty)
             {
-                store.Save([], Sample());
+                store.Save(Sample());
             }
 
             if (prices != null)
             {
-                store.Save(store.Load(), [], prices: prices);
+                store.Save([], prices: prices);
             }
 
             Window = new MainWindow(store, false, () => new DateOnly(2026, 12, 29), history);
@@ -113,6 +114,7 @@ public class MainWindowTests
         public void Dispose()
         {
             Window.Close();
+            _ledger.Dispose();
         }
     }
 
@@ -285,9 +287,10 @@ public class MainWindowTests
     [AvaloniaFact]
     public void ReinvestedDividendAndTaxShowAsOneRowUntilToggledOff()
     {
-        var store = new Store(":memory:");
+        using var ledger = new TempLedger();
+        var store = new Store(ledger.FileName);
         var day = new DateOnly(2026, 1, 5);
-        store.Save([], [
+        store.Save([
             new Trade(day, "Reinvest Dividend", "ABC", 0, 0, 1000, "", "CSV"),
             new Trade(day, "NRA Tax Adj", "ABC", 0, 0, -100, "", "CSV")
         ]);

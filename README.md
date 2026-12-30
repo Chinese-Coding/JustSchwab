@@ -66,7 +66,7 @@ dotnet run --project src/JustSchwab
 
 Linux 需要系统库 `libsqlite3.so.0`，桌面应用需要图形环境。
 
-账本通过 EF Core 访问 SQLite。表结构和审计触发器由 `Data/Schema.sql` 管理，`Store` 通过 SQLite 的 `user_version` 检查账本格式。报价、分类和历史收盘价保留 SQLite 的 `INSERT OR REPLACE`，以沿用现有触发器的审计规则。Windows 单文件发布使用部分裁剪。EF Core 会产生 IL2026 和 IL2104 警告。升级 .NET 或 EF Core 后，请用发布版和临时账本验证导入、重开、去重、撤销、恢复、审计和交易回滚。
+账本通过 EF Core 访问 SQLite。表结构和审计触发器由 `Data/Schema.sql` 管理，`Store` 通过 SQLite 的 `user_version` 检查账本格式。报价、分类和历史收盘价统一使用 SQLite 的 `INSERT ... ON CONFLICT DO UPDATE`，更新时保留首次写入时间。触发器分别审计报价、分类和手记历史价格的新增、修改和删除。同价刷新行情时间不会新增审计记录。Windows 单文件发布使用部分裁剪。EF Core 会产生 IL2026 和 IL2104 警告。升级 .NET 或 EF Core 后，请用发布版和临时账本验证导入、重开、去重、撤销、恢复、审计和交易回滚。
 
 账本时间统一使用 UTC 文本，精确到毫秒。交易、报价、历史收盘价和分类的 `insert_time` 记录首次写入，`update_time` 记录应用最近一次写入。交易导入批次沿用首次写入时间。审计表只追加，只有 `insert_time`。行情时间单独存为 `quote_time`，交易日和估值日仍为 `day`。
 
@@ -77,9 +77,9 @@ Linux 需要系统库 `libsqlite3.so.0`，桌面应用需要图形环境。
 
 ## 账本、行情与隐私
 
-Linux 从本解决方案内运行时，开发版和发布版共用 `data/JustSchwab.sqlite`。独立 Linux 部署使用用户本地应用数据目录。移动或备份数据库前先退出应用。
+Linux 从本解决方案内运行时，开发版和发布版共用 `data/JustSchwab.sqlite`。独立 Linux 部署使用用户本地应用数据目录。同一份账本只允许一个 JustSchwab 实例运行，启动时会独占旁边的 `JustSchwab.sqlite.lock` 文件。退出后锁自动释放，无需删除锁文件。运行期间请勿用其他程序修改账本。移动或备份数据库前先退出应用。
 
-在 SQLite 中执行 `PRAGMA user_version;` 可查询账本格式版本。`Schema.sql` 只在空库中执行。当前格式为第 1 版，未设版本号的旧账本返回 0。应用不会覆盖旧版或更高版本的账本。
+在 SQLite 中执行 `PRAGMA user_version;` 可查询账本格式版本。`Schema.sql` 只在空库中执行。当前格式为第 3 版，未设版本号的旧账本返回 0。应用不会覆盖旧版或更高版本的账本。
 
 **本版不兼容旧账本和旧备份。** 重新导入前请确认已有完整的交易 CSV。CSV 不包含手动添加的交易、分类、报价、历史收盘价和操作记录。
 

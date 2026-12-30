@@ -55,7 +55,7 @@ internal partial class MainWindow
         var queries = wanted.FindAll(w => w.Ticker != null);
         if (queries.Count == 0)
         {
-            Log.WriteInformation($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
+            Log.Information($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
             _fillStatus.Text = wanted.Count == 0 ? "没有缺少的历史价格" : "缺少的价格需要手填";
             return;
         }
@@ -103,7 +103,7 @@ internal partial class MainWindow
     private void ShowFillResult(FillResult result)
     {
         var left = HistoryFill.CountMissingPrices(_rows, _today(), CreatePriceLookup);
-        Log.WriteInformation($"历史价格还缺 {left} 个");
+        Log.Information($"历史价格还缺 {left} 个");
         _fillStatus.Text = $"补齐 {result.Filled} 个价格"
                            + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
                            + (result.Failed.Count > 0 ? $"；{result.Failed.Count} 个代码查询失败" : "");

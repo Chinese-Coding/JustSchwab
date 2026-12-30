@@ -42,7 +42,7 @@ internal static class Log
     }
 
     /// <summary>记录操作结果。</summary>
-    public static void WriteInformation(string message)
+    public static void Information(string message)
     {
         _logger?.Information("{Text:l}", message);
     }
@@ -51,13 +51,13 @@ internal static class Log
     /// 记录警告：操作能继续，但有一部分没做成。
     /// </summary>
     /// <param name="message">日志内容。</param>
-    public static void WriteWarning(string message)
+    public static void Warning(string message)
     {
         _logger?.Warning("{Text:l}", message);
     }
 
     /// <summary>记录异常及其发生的操作。</summary>
-    public static void WriteError(string message, Exception e)
+    public static void Error(string message, Exception e)
     {
         // 解析器和 HTTP 库的异常消息可能回显原始输入或请求头。
         _logger?.Error("{Text:l} ({Reason:l})\n{Stack:l}", message, GetErrorReason(e), e.StackTrace);

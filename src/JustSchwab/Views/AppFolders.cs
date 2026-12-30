@@ -26,7 +26,7 @@ internal static class AppFolders
         }
         catch (Exception e)
         {
-            Log.WriteError("打开文件夹失败", e);
+            Log.Error("打开文件夹失败", e);
         }
 
         throw new IOException("无法启动文件管理器，请手动打开：\n" + path);
