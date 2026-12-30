@@ -38,10 +38,10 @@ public class LedgerTests
     [Fact]
     public void ExpiryRealizesShortPremium()
     {
-        const string contract = "XYZ 01/16/2026 40.00 P";
-        var book = new Book([Entry("Sell to Open", 1, 1299, contract), Entry("Expired", 1, 0, contract)]);
+        const string OptionContract = "XYZ 01/16/2026 40.00 P";
+        var book = new Book([Entry("Sell to Open", 1, 1299, OptionContract), Entry("Expired", 1, 0, OptionContract)]);
         Assert.Equal(12.99m, book.RealizedGain);
-        Assert.Equal(0m, book.Assets[contract].Quantity);
+        Assert.Equal(0m, book.Assets[OptionContract].Quantity);
     }
 
     [Fact]

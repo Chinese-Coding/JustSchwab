@@ -134,8 +134,8 @@ internal static partial class Market
     /// </summary>
     public static string? GetMassiveApiKey()
     {
-        const string name = "MASSIVE_API_KEY";
-        var value = Environment.GetEnvironmentVariable(name);
+        const string ApiKeyVariable = "MASSIVE_API_KEY";
+        var value = Environment.GetEnvironmentVariable(ApiKeyVariable);
         return !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
     }
 

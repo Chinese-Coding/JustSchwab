@@ -17,8 +17,8 @@ internal static class NumberParser
 
         // 不用 decimal.Parse：它的异常信息带原文，会把金额或价格写进日志。
         var text = textValue.Replace("$", "");
-        const NumberStyles style = NumberStyles.Number | NumberStyles.AllowParentheses;
-        return decimal.TryParse(text, style, CultureInfo.InvariantCulture, out var number)
+        const NumberStyles AllowedStyles = NumberStyles.Number | NumberStyles.AllowParentheses;
+        return decimal.TryParse(text, AllowedStyles, CultureInfo.InvariantCulture, out var number)
             ? number
             : throw new FormatException("数字格式不正确");
     }

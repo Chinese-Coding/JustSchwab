@@ -235,7 +235,10 @@ internal class Store : IDisposable
     public static List<Trade> GetLastImportBatch(List<Trade> rows)
     {
         var imported = rows.FindAll(t => t.Source != "手记" && t.InsertTime != default);
-        if (imported.Count == 0) return [];
+        if (imported.Count == 0)
+        {
+            return [];
+        }
 
         var latest = imported.Max(t => t.InsertTime);
         return [.. imported.Where(t => t.InsertTime == latest)];

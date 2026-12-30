@@ -18,3 +18,55 @@ csharp_prefer_braces = true:warning
 dotnet_diagnostic.IDE0011.severity = warning
 csharp_preserve_single_line_blocks = false
 csharp_preserve_single_line_statements = false
+
+# C# 命名规则见 CLAUDE.md。构建时通过 SDK 内置分析器检查 IDE1006。
+dotnet_diagnostic.IDE1006.severity = warning
+
+dotnet_naming_style.pascal.capitalization = pascal_case
+dotnet_naming_style.camel.capitalization = camel_case
+dotnet_naming_style.field.capitalization = camel_case
+dotnet_naming_style.field.required_prefix = _
+dotnet_naming_style.interface.capitalization = pascal_case
+dotnet_naming_style.interface.required_prefix = I
+dotnet_naming_style.async.capitalization = pascal_case
+dotnet_naming_style.async.required_suffix = Async
+
+dotnet_naming_symbols.members.applicable_kinds = class, struct, enum, delegate, method, local_function, property, event
+dotnet_naming_rule.members.symbols = members
+dotnet_naming_rule.members.style = pascal
+dotnet_naming_rule.members.severity = warning
+
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_rule.interfaces.symbols = interfaces
+dotnet_naming_rule.interfaces.style = interface
+dotnet_naming_rule.interfaces.severity = warning
+
+dotnet_naming_symbols.async_methods.applicable_kinds = method, local_function
+dotnet_naming_symbols.async_methods.required_modifiers = async
+dotnet_naming_rule.async_methods.symbols = async_methods
+dotnet_naming_rule.async_methods.style = async
+dotnet_naming_rule.async_methods.severity = warning
+
+dotnet_naming_symbols.variables.applicable_kinds = parameter, local
+dotnet_naming_rule.variables.symbols = variables
+dotnet_naming_rule.variables.style = camel
+dotnet_naming_rule.variables.severity = warning
+
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_rule.constants.symbols = constants
+dotnet_naming_rule.constants.style = pascal
+dotnet_naming_rule.constants.severity = warning
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_rule.private_fields.symbols = private_fields
+dotnet_naming_rule.private_fields.style = field
+dotnet_naming_rule.private_fields.severity = warning
+
+dotnet_naming_symbols.static_values.applicable_kinds = field
+dotnet_naming_symbols.static_values.applicable_accessibilities = private
+dotnet_naming_symbols.static_values.required_modifiers = static, readonly
+dotnet_naming_rule.static_values.symbols = static_values
+dotnet_naming_rule.static_values.style = pascal
+dotnet_naming_rule.static_values.severity = warning

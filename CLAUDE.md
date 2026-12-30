@@ -26,6 +26,12 @@
 - 判断方法优先用 `Is`、`Has`、`Can` 等开头，例如 `IsDividend()`。
 - 同一业务概念在项目内使用统一术语，避免含义不清的缩写。金额可能混用美元和美分时，名称要写明单位，例如 `FeeInCents`。转换方法要写清方向，例如 `ConvertDollarsToCents()`。
 
+#### 自动检查
+
+- 主项目和测试项目在构建时使用 .NET SDK 内置的 IDE1006 分析器，规则写在 `.editorconfig`。用 `dotnet build -warnaserror:IDE1006` 可将命名警告视为错误。
+- 分析器检查大小写、接口和私有字段前缀，以及带 `async` 修饰符的方法后缀。record 的位置参数会生成属性，按属性使用 `PascalCase`。
+- 代码审查时确认方法名能表达动作、金额单位清晰，并检查直接返回任务且省略 `async` 的异步方法是否带有 `Async` 后缀。
+
 ### 可读性
 
 - 单步的 `Where`、`Sum` 可以直接用。多步串联、带临时元组的 LINQ 改成 `foreach`，并给中间数据起名字。

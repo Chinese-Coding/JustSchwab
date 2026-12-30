@@ -276,8 +276,8 @@ public sealed class DataToolsTests : IDisposable
         db.Save([], [Buy], prices: new() { ["ABC"] = 10 });
         db.SetCategory("ABC", "基金");
         db.SaveCloses([("ABC", Buy.TradeDate, 10)], "手记");
-        const string old = "2020-01-01 00:00:00.000Z";
-        const string market = "2019-12-31 23:59:00.000Z";
+        const string OriginalTimestamp = "2020-01-01 00:00:00.000Z";
+        const string QuoteTimestamp = "2019-12-31 23:59:00.000Z";
         string[] tables = ["trades", "quotes", "categories", "closes"];
         using var raw = new SqliteConnection($"Data Source={At("times.sqlite")};Pooling=False");
         raw.Open();
@@ -286,18 +286,18 @@ public sealed class DataToolsTests : IDisposable
         {
             command.CommandText = $"SELECT insert_time = update_time FROM {table}";
             Assert.Equal(1L, command.ExecuteScalar());
-            Sql("times.sqlite", $"UPDATE {table} SET insert_time='{old}', update_time='{old}'");
+            Sql("times.sqlite", $"UPDATE {table} SET insert_time='{OriginalTimestamp}', update_time='{OriginalTimestamp}'");
         }
 
         var current = db.Load();
-        db.Save(current, [], prices: new() { ["ABC"] = 20 }, timestamps: new() { ["ABC"] = market },
+        db.Save(current, [], prices: new() { ["ABC"] = 20 }, timestamps: new() { ["ABC"] = QuoteTimestamp },
             fees: [current.Single() with { FeeInCents = 50 }]);
         db.SetCategory("ABC", "股票");
         db.SaveCloses([("ABC", Buy.TradeDate, 20)], "手记");
-        Assert.Equal(market, db.GetQuoteTimes()["ABC"]);
+        Assert.Equal(QuoteTimestamp, db.GetQuoteTimes()["ABC"]);
         foreach (var table in tables)
         {
-            command.CommandText = $"SELECT insert_time = '{old}' AND update_time > '{old}' FROM {table}";
+            command.CommandText = $"SELECT insert_time = '{OriginalTimestamp}' AND update_time > '{OriginalTimestamp}' FROM {table}";
             Assert.Equal(1L, command.ExecuteScalar());
         }
     }
