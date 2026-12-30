@@ -26,14 +26,14 @@ internal static class Returns
     /// transfers 是出入金，value 是 today 的账户估值。求使“各笔入金按此利率增长到今天”等于估值的年利率。
     /// 没有出入金、时间不足或无解时返回 null。
     /// </summary>
-    public static double? Annualized(IReadOnlyCollection<Trade> transfers, decimal value, DateOnly today)
+    public static double? CalculateAnnualizedReturn(IReadOnlyCollection<Trade> transfers, decimal value, DateOnly today)
     {
-        if (transfers.Count == 0 || today.DayNumber - transfers.Min(t => t.Day).DayNumber < MinimumDays)
+        if (transfers.Count == 0 || today.DayNumber - transfers.Min(t => t.TradeDate).DayNumber < MinimumDays)
         {
             return null;
         }
 
-        var moves = transfers.Select(transfer => new Move(transfer.Day, transfer.Cash)).ToList();
+        var moves = transfers.Select(transfer => new Move(transfer.TradeDate, transfer.NetAmountInDollars)).ToList();
 
         return Solve(moves, today, DaysPerYear, value);
     }
@@ -42,12 +42,12 @@ internal static class Returns
     /// start 收盘到 end 收盘这段时间的资金加权收益率，不年化。
     /// 期初估值当作期初的一笔入金；期初为 0 时（开户当期）从第一笔出入金起算。
     /// </summary>
-    public static double? Period(IEnumerable<Trade> transfers, decimal startValue, decimal endValue,
+    public static double? CalculatePeriodReturn(IEnumerable<Trade> transfers, decimal startValue, decimal endValue,
         DateOnly start, DateOnly end)
     {
         var moves = (from transfer in transfers
-                where transfer.Day > start && transfer.Day <= end
-                select new Move(transfer.Day, transfer.Cash)
+                where transfer.TradeDate > start && transfer.TradeDate <= end
+                select new Move(transfer.TradeDate, transfer.NetAmountInDollars)
             ).ToList();
 
         if (startValue != 0)

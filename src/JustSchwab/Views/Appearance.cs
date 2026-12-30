@@ -27,7 +27,7 @@ internal partial class MainWindow
     /// <summary>
     /// 按浅色/深色设置各画刷的颜色。
     /// </summary>
-    private static void Palette(bool dark)
+    private static void ApplyPalette(bool dark)
     {
         Set(Ink, "#14263B", "#EDF3FC");
         Set(Green, "#006D62", "#62DFC5");
@@ -54,7 +54,7 @@ internal partial class MainWindow
     /// <summary>
     /// Fluent 主题，只改强调色。
     /// </summary>
-    public static FluentTheme AppTheme()
+    public static FluentTheme CreateAppTheme()
     {
         return new FluentTheme
         {
@@ -118,7 +118,7 @@ internal partial class MainWindow
     /// <summary>
     /// 读取上次保存的外观选择，读不到就跟随系统。
     /// </summary>
-    public static ThemeVariant StartupTheme()
+    public static ThemeVariant GetStartupTheme()
     {
         try
         {
@@ -138,7 +138,7 @@ internal partial class MainWindow
     /// <summary>
     /// 底部的外观下拉框，选择后立即生效并保存。
     /// </summary>
-    private ComboBox ThemePicker()
+    private ComboBox CreateThemePicker()
     {
         var picker = new ComboBox
         {
@@ -162,12 +162,12 @@ internal partial class MainWindow
             try
             {
                 await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
-                Services.Log.Info("外观偏好已保存：" + theme.Key);
+                Services.Log.Information("外观偏好已保存：" + theme.Key);
             }
             catch (Exception e)
             {
                 Services.Log.Error("无法保存外观偏好", e);
-                await Message("已切换，无法保存偏好", e.Message);
+                await ShowMessageAsync("已切换，无法保存偏好", e.Message);
             }
         };
         return picker;
@@ -176,7 +176,7 @@ internal partial class MainWindow
     /// <summary>
     /// 圆角卡片容器。
     /// </summary>
-    private static Border Card(Control child, double radius = 14)
+    private static Border CreateCard(Control child, double radius = 14)
     {
         return new Border
         {
@@ -192,9 +192,9 @@ internal partial class MainWindow
     /// <summary>
     /// 标题栏左侧的三根柱子图标。
     /// </summary>
-    private static Control Mark()
+    private static Control CreateMark()
     {
-        var bars = Line();
+        var bars = CreateRowPanel();
         bars.Spacing = 3;
         foreach (var height in new[] { 9, 16, 23 })
         {

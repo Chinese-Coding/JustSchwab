@@ -19,27 +19,27 @@ internal partial class MainWindow
 
     private Dictionary<(string, DateOnly), decimal> _closes = new();
     private Button? _fill;
-    private readonly TextBlock _fillStatus = Label("", 12);
+    private readonly TextBlock _fillStatus = CreateLabel("", 12);
 
     /// <summary>
     /// 某个月末的取价函数，数据来自内存里的报价和历史收盘价。
     /// </summary>
     /// <param name="month">要估值的月份。</param>
     /// <returns>按代码取价的函数。</returns>
-    private Func<string, decimal?> PriceAt(MonthBook month) => Valuation.PriceAt(month, _prices, _closes);
+    private Func<string, decimal?> CreatePriceLookup(MonthBook month) => Valuation.CreateMonthPriceLookup(month, _prices, _closes);
 
     /// <summary>
     /// “补齐历史价格”按钮，只创建一次。
     /// </summary>
     /// <returns>按钮控件。</returns>
-    private Button FillButton()
+    private Button CreateFillButton()
     {
         if (_fill != null)
         {
             return _fill;
         }
 
-        _fill = Btn("补齐历史价格", FillHistory);
+        _fill = CreateTaskButton("补齐历史价格", FillHistoryAsync);
         _fill.FontSize = 12;
         ToolTip.SetTip(_fill, "从 Massive 查询过去各月末缺少的收盘价。免费套餐限速，每个代码约 13 秒。国债请手填。");
         _fillStatus.Foreground = Muted;
@@ -49,13 +49,13 @@ internal partial class MainWindow
     /// <summary>
     /// 响应“补齐历史价格”：准备查询，显示进度和结果。查询和保存在 HistoryFill 里。
     /// </summary>
-    private async Task FillHistory()
+    private async Task FillHistoryAsync()
     {
-        var wanted = HistoryFill.FindMissing(_rows, _today(), PriceAt);
+        var wanted = HistoryFill.FindMissing(_rows, _today(), CreatePriceLookup);
         var queries = wanted.FindAll(w => w.Ticker != null);
         if (queries.Count == 0)
         {
-            Log.Info($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
+            Log.Information($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
             _fillStatus.Text = wanted.Count == 0 ? "没有缺少的历史价格" : "缺少的价格需要手填";
             return;
         }
@@ -63,8 +63,8 @@ internal partial class MainWindow
         var fetch = _history;
         if (fetch == null)
         {
-            var key = Market.MassiveKey() ?? throw new Exception("缺少 MASSIVE_API_KEY：请设置环境变量");
-            fetch = (ticker, from, to) => Market.History(key, ticker, from, to);
+            var key = Market.GetMassiveApiKey() ?? throw new Exception("缺少 MASSIVE_API_KEY：请设置环境变量");
+            fetch = (ticker, from, to) => Market.FetchHistoryAsync(key, ticker, from, to);
         }
 
         _fill!.IsEnabled = false;
@@ -72,7 +72,7 @@ internal partial class MainWindow
         {
             _fillStatus.Text = "正在查询交易日…";
             // 测试用的假数据不需要限速。
-            var result = await HistoryFill.Run(
+            var result = await HistoryFill.FillAsync(
                 _db, queries, fetch, _history == null ? RequestGap : TimeSpan.Zero,
                 () => _closed,
                 (code, number) => _fillStatus.Text = $"正在查询 {code}（{number}/{queries.Count}）"
@@ -102,8 +102,8 @@ internal partial class MainWindow
     /// <param name="result">补齐的结果。</param>
     private void ShowFillResult(FillResult result)
     {
-        var left = HistoryFill.MissingCount(_rows, _today(), PriceAt);
-        Log.Info($"历史价格还缺 {left} 个");
+        var left = HistoryFill.CountMissingPrices(_rows, _today(), CreatePriceLookup);
+        Log.Information($"历史价格还缺 {left} 个");
         _fillStatus.Text = $"补齐 {result.Filled} 个价格"
                            + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
                            + (result.Failed.Count > 0 ? $"；{result.Failed.Count} 个代码查询失败" : "");
@@ -115,27 +115,27 @@ internal partial class MainWindow
     /// </summary>
     /// <param name="month">要录入价格的月份。</param>
     /// <returns>弹窗关闭时完成的任务。</returns>
-    private Task EnterCloses(MonthBook month)
+    private Task EnterClosingPricesAsync(MonthBook month)
     {
         var form = new StackPanel { Spacing = 10 };
         var inputs = new List<(string Code, TextBox Box)>();
-        foreach (var p in month.Holdings.OrderBy(p => p.Code))
+        foreach (var p in month.Holdings.OrderBy(p => p.Symbol))
         {
-            var saved = PriceAt(month)(p.Code);
+            var saved = CreatePriceLookup(month)(p.Symbol);
             var box = new TextBox
             {
-                Text = saved is { } value ? D(value) : "",
+                Text = saved is { } value ? FormatQuantity(value) : "",
                 Watermark = p.Kind == "美国国债" ? "每百美元面值的价格" : "美元"
             };
-            form.Children.Add(Label($"{p.Code}    持仓 {D(p.Qty)}", 13));
+            form.Children.Add(CreateLabel($"{p.Symbol}    持仓 {FormatQuantity(p.Quantity)}", 13));
             form.Children.Add(box);
-            inputs.Add((p.Code, box));
+            inputs.Add((p.Symbol, box));
         }
 
-        return Dialog($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
+        return ShowDialogAsync($"{month.End:yyyy-MM}  月末价格", form, "保存", () =>
         {
             var values = inputs.ToDictionary(input => input.Code, input => input.Box.Text);
-            var changes = HistoryFill.Changes(month.End, values, PriceAt(month));
+            var changes = HistoryFill.GetPriceChanges(month.End, values, CreatePriceLookup(month));
             _db.SaveCloses(changes, "手记");
             Reload();
         });
@@ -145,30 +145,30 @@ internal partial class MainWindow
     /// 把 MonthlyReport 算出的数字变成表格单元格。
     /// </summary>
     /// <returns>每行的单元格，文字或控件。</returns>
-    private List<object[]> MonthlyRows()
+    private List<object[]> BuildMonthlyRows()
     {
         var table = new List<object[]>();
-        foreach (var row in MonthlyReport.Build(_rows, _today(), PriceAt))
+        foreach (var row in MonthlyReport.Build(_rows, _today(), CreatePriceLookup))
         {
             Control name;
             object valueCell;
             if (row.IsYear)
             {
-                var title = Label($"{row.Month.End.Year} 全年");
+                var title = CreateLabel($"{row.Month.End.Year} 全年");
                 title.FontWeight = FontWeight.Bold;
                 name = title;
-                valueCell = F(row.Value);
+                valueCell = FormatAmount(row.Value);
             }
             else
             {
-                name = MonthLink(row.Month);
-                valueCell = EstimateCell(row.Month, row.Value);
+                name = CreateMonthLink(row.Month);
+                valueCell = CreateEstimateCell(row.Month, row.Value);
             }
 
             table.Add(
             [
-                name, F(row.NetDeposit), F(row.Realized), F(row.Income), F(row.RealizedTotal), F(row.Cash),
-                F(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
+                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal), FormatAmount(row.Cash),
+                FormatAmount(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
             ]);
         }
 
@@ -180,15 +180,15 @@ internal partial class MainWindow
     /// </summary>
     /// <param name="month">链接对应的月份。</param>
     /// <returns>按钮控件。</returns>
-    private Button MonthLink(MonthBook month)
+    private Button CreateMonthLink(MonthBook month)
     {
         var key = month.End.ToString("yyyy-MM");
-        var jump = Click(key + "   ›", () => OpenLedger(period: key));
+        var jump = CreateButton(key + "   ›", () => OpenLedger(period: key));
         jump.Foreground = Link;
         jump.Background = Brushes.Transparent;
         jump.Padding = new Thickness(0, 5);
         // 流水页的月份下拉框只有发生过交易的月份。
-        jump.IsEnabled = _rows.Any(t => t.Day.ToString("yyyy-MM") == key);
+        jump.IsEnabled = _rows.Any(t => t.TradeDate.ToString("yyyy-MM") == key);
         return jump;
     }
 
@@ -198,16 +198,16 @@ internal partial class MainWindow
     /// <param name="month">单元格对应的月份。</param>
     /// <param name="value">月末估值。</param>
     /// <returns>文字或按钮。</returns>
-    private object EstimateCell(MonthBook month, decimal? value)
+    private object CreateEstimateCell(MonthBook month, decimal? value)
     {
-        var missing = month.Missing(PriceAt(month)).Count;
-        var text = value != null ? F(value) : missing > 0 ? $"缺 {missing} 项价格" : "—";
-        if (month.Current || month.Holdings.Count == 0 || month.Book.Issues.Count > 0)
+        var missing = month.FindUnpricedPositions(CreatePriceLookup(month)).Count;
+        var text = value != null ? FormatAmount(value) : missing > 0 ? $"缺 {missing} 项价格" : "—";
+        if (month.IsCurrent || month.Holdings.Count == 0 || month.Book.Issues.Count > 0)
         {
             return text;
         }
 
-        var button = Btn(text, () => EnterCloses(month), operation: "编辑月末价格");
+        var button = CreateTaskButton(text, () => EnterClosingPricesAsync(month), operation: "编辑月末价格");
         button.FontSize = 14;
         button.Padding = new Thickness(4, 3);
         button.Background = Brushes.Transparent;

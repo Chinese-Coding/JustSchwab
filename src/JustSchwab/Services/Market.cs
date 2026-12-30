@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
@@ -30,17 +29,17 @@ internal static partial class Market
         OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
 
     /// <summary>按美东时区确定交易日。</summary>
-    internal static DateOnly EasternDate(DateTimeOffset instant) =>
+    internal static DateOnly GetEasternDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).DateTime);
 
     /// <summary>取得当前美东日期。</summary>
-    public static DateOnly Today() => EasternDate(DateTimeOffset.UtcNow);
+    public static DateOnly GetCurrentMarketDate() => GetEasternDate(DateTimeOffset.UtcNow);
 
 
     /// <summary>
     /// 把账本里的代码转成 Yahoo 或者 massive 的代码；返回 null 表示无法自动查询。
     /// </summary>
-    public static string? Ticker(string kind, string code, bool massive = false)
+    public static string? GetTickerSymbol(string kind, string code, bool massive = false)
     {
         switch (kind)
         {
@@ -49,13 +48,13 @@ internal static partial class Market
             case "期权":
                 if (massive)
                 {
-                    return OptionSymbol(code, DateOnly.MinValue) is { } option ? "O:" + option : null;
+                    return GetOptionSymbol(code, DateOnly.MinValue) is { } option ? "O:" + option : null;
                 }
 
-                return OptionSymbol(code, Today());
+                return GetOptionSymbol(code, GetCurrentMarketDate());
         }
 
-        if (!TickerCodeRegex().IsMatch(code))
+        if (!GetTickerCodeRegex().IsMatch(code))
         {
             return null;
         }
@@ -72,14 +71,14 @@ internal static partial class Market
     /// 期权格式“代码 到期日 行权价 P/C”，转成 代码 + yyMMdd + P/C + 8 位行权价（行权价 × 1000）。
     /// 无法识别，或到期日早于 earliest 时返回 null。
     /// </summary>
-    private static string? OptionSymbol(string code, DateOnly earliest)
+    private static string? GetOptionSymbol(string code, DateOnly earliest)
     {
         var parts = code.Split(' ');
         if (parts.Length != 4
             || !DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var expiry)
             || expiry < earliest
             || !decimal.TryParse(parts[2], out var strike)
-            || !OptionRootRegex().IsMatch(parts[0])
+            || !GetOptionRootRegex().IsMatch(parts[0])
             || parts[3] is not ("P" or "C")
            )
         {
@@ -108,7 +107,7 @@ internal static partial class Market
             foreach (var bar in results.EnumerateArray())
             {
                 var time = DateTimeOffset.FromUnixTimeMilliseconds(bar.GetProperty("t").GetInt64());
-                bars[EasternDate(time)] = bar.GetProperty("c").GetDecimal();
+                bars[GetEasternDate(time)] = bar.GetProperty("c").GetDecimal();
             }
         }
 
@@ -118,7 +117,7 @@ internal static partial class Market
     /// <summary>
     /// 从 Massive 取未按拆股调整的日收盘价。key 放在请求头里，不会出现在网址和错误信息中。
     /// </summary>
-    public static async Task<Dictionary<DateOnly, decimal>> History(string key, string ticker, DateOnly from,
+    public static async Task<Dictionary<DateOnly, decimal>> FetchHistoryAsync(string key, string ticker, DateOnly from,
         DateOnly to)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get,
@@ -132,17 +131,17 @@ internal static partial class Market
     /// <summary>
     /// 从环境变量里面读取 massive 的 key
     /// </summary>
-    public static string? MassiveKey()
+    public static string? GetMassiveApiKey()
     {
-        const string name = "MASSIVE_API_KEY";
-        var value = Environment.GetEnvironmentVariable(name);
+        const string ApiKeyVariable = "MASSIVE_API_KEY";
+        var value = Environment.GetEnvironmentVariable(ApiKeyVariable);
         return !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
     }
 
     /// <summary>
     /// 解析返回的 JSON。代码或币种不符、价格不大于 0、时间超过 5 天前或超前 10 分钟以上都视为异常。
     /// </summary>
-    internal static (decimal Price, DateTimeOffset Time) Parse(string json, string ticker)
+    internal static (decimal Price, DateTimeOffset Time) ParseQuote(string json, string ticker)
     {
         using var doc = JsonDocument.Parse(json);
         var meta = doc.RootElement.GetProperty("chart").GetProperty("result")[0].GetProperty("meta");
@@ -161,21 +160,21 @@ internal static partial class Market
     }
 
     /// <summary>请求并校验 Yahoo 的美元报价和行情时间。</summary>
-    public static async Task<(decimal Price, DateTimeOffset Time)> Fetch(string ticker)
+    public static async Task<(decimal Price, DateTimeOffset Time)> FetchQuoteAsync(string ticker)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get,
             $"https://query1.finance.yahoo.com/v8/finance/chart/{Uri.EscapeDataString(ticker)}?interval=1d&range=5d");
         req.Headers.UserAgent.ParseAdd("Mozilla/5.0");
         using var response = await Client.SendAsync(req);
         response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync(), ticker);
+        return ParseQuote(await response.Content.ReadAsStringAsync(), ticker);
     }
 
     /// <summary>匹配可用于期权查询的标的代码。</summary>
     [GeneratedRegex("^[A-Z]{1,6}$")]
-    private static partial Regex OptionRootRegex();
+    private static partial Regex GetOptionRootRegex();
 
     /// <summary>匹配普通股票及带类别后缀的代码。</summary>
     [GeneratedRegex("^[A-Z]{1,6}([.-][A-Z])?$")]
-    private static partial Regex TickerCodeRegex();
+    private static partial Regex GetTickerCodeRegex();
 }

@@ -17,10 +17,10 @@ public class LedgerTests
     {
         var book = new Book([Entry("Buy", 100, -100000), Entry("Buy", 100, -200000), Entry("Sell", 50, 90000)]);
         var position = book.Assets["EXAMPLE"];
-        Assert.Equal(150m, position.Qty);
-        Assert.Equal(15m, position.Basis / position.Qty);
-        Assert.Equal(150m, book.Real);
-        Assert.Equal(book.Real, Assert.Single(book.Closings).Gain);
+        Assert.Equal(150m, position.Quantity);
+        Assert.Equal(15m, position.Basis / position.Quantity);
+        Assert.Equal(150m, book.RealizedGain);
+        Assert.Equal(book.RealizedGain, Assert.Single(book.Closings).Gain);
     }
 
     [Fact]
@@ -38,18 +38,18 @@ public class LedgerTests
     [Fact]
     public void ExpiryRealizesShortPremium()
     {
-        const string contract = "XYZ 01/16/2026 40.00 P";
-        var book = new Book([Entry("Sell to Open", 1, 1299, contract), Entry("Expired", 1, 0, contract)]);
-        Assert.Equal(12.99m, book.Real);
-        Assert.Equal(0m, book.Assets[contract].Qty);
+        const string OptionContract = "XYZ 01/16/2026 40.00 P";
+        var book = new Book([Entry("Sell to Open", 1, 1299, OptionContract), Entry("Expired", 1, 0, OptionContract)]);
+        Assert.Equal(12.99m, book.RealizedGain);
+        Assert.Equal(0m, book.Assets[OptionContract].Quantity);
     }
 
     [Fact]
     public void ImportCountsIdenticalTrades()
     {
         var first = Entry("Buy", 1, -999);
-        Assert.Single(Trade.NewRows([first], [first, first]));
-        Assert.Empty(Trade.NewRows([first, first], [first, first]));
+        Assert.Single(TradeMatcher.FindNewTrades([first], [first, first]));
+        Assert.Empty(TradeMatcher.FindNewTrades([first, first], [first, first]));
     }
 
     [Fact]

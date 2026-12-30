@@ -12,7 +12,7 @@ internal partial class MainWindow
     /// <summary>
     /// Unknown actions keep Schwab's original wording.
     /// </summary>
-    private static string ActionName(string action)
+    private static string GetActionName(string action)
     {
         return action switch
         {
@@ -35,7 +35,7 @@ internal partial class MainWindow
             "Reinvest Dividend" => "再投资股息",
             "Reinvest Shares" => "再投资买入",
             "Foreign Tax Paid" => "境外税",
-            _ when Book.DividendTax(action) => "预扣税",
+            _ when TradeActions.IsDividendTax(action) => "预扣税",
             "Long Term Cap Gain" => "长期资本利得",
             "Short Term Cap Gain" => "短期资本利得",
             "Credit Interest" or "Bank Interest" => "利息",
@@ -46,19 +46,19 @@ internal partial class MainWindow
             "Journal" => "内部转账",
             "Matured" => "到期兑付",
             "Redemption" => "赎回",
-            _ => Book.Expiry(action) ? "期权到期" : action
+            _ => TradeActions.IsOptionExpiration(action) ? "期权到期" : action
         };
     }
 
     /// <summary>
     /// 明细中的一行：左边说明，右边金额。
     /// </summary>
-    private static Control DetailLine(string text, decimal value, bool bold = false)
+    private static Control CreateDetailLine(string text, decimal value, bool bold = false)
     {
         var line = new DockPanel { Margin = new Thickness(0, 4) };
-        var amount = Label(F(value), bold ? 16 : 14);
+        var amount = CreateLabel(FormatAmount(value), bold ? 16 : 14);
         amount.Foreground = value < 0 ? Loss : Green;
-        var caption = Label(text, bold ? 15 : 13);
+        var caption = CreateLabel(text, bold ? 15 : 13);
         caption.TextWrapping = TextWrapping.Wrap;
         caption.Margin = new Thickness(0, 0, 12, 0);
         if (bold)
@@ -74,12 +74,12 @@ internal partial class MainWindow
     /// <summary>
     /// 点击汇总卡片后弹窗的内容。income=true 显示股息及其他，false 显示已实现交易盈亏。
     /// </summary>
-    private StackPanel Breakdown(bool income)
+    private StackPanel BuildBreakdown(bool income)
     {
         var body = new StackPanel { Spacing = 10 };
-        var total = DetailLine("全部记录合计   /   USD", income ? _book.Income : _book.Real, true);
+        var total = CreateDetailLine("全部记录合计   /   USD", income ? _book.Income : _book.RealizedGain, true);
         body.Children.Add(total);
-        var help = Label(income
+        var help = CreateLabel(income
             ? "股息按税前金额列示，再投资买入不重复计入收入。"
             : "盈亏 = 平仓净额 − 分摊成本。空头开仓收入记为负成本。", 13);
         help.Foreground = Muted;
@@ -87,23 +87,23 @@ internal partial class MainWindow
         body.Children.Add(help);
         if (income)
         {
-            foreach (var group in BreakdownReport.ByType(_book))
+            foreach (var group in BreakdownReport.GroupByType(_book))
             {
-                body.Children.Add(DetailLine(group.Key, group.Total));
+                body.Children.Add(CreateDetailLine(group.Key, group.Total));
             }
         }
 
-        var heading = Label("按证券汇总   ·   展开查看逐笔明细", 13);
+        var heading = CreateLabel("按证券汇总   ·   展开查看逐笔明细", 13);
         heading.Foreground = Muted;
         body.Children.Add(heading);
         if (income)
         {
-            foreach (var group in BreakdownReport.Income(_book))
+            foreach (var group in BreakdownReport.GroupIncome(_book))
             {
                 var lines = new StackPanel();
                 foreach (var t in group.Items)
                 {
-                    lines.Children.Add(DetailLine($"{t.Day:yyyy-MM-dd}   {ActionName(t.Action)}", t.Cash));
+                    lines.Children.Add(CreateDetailLine($"{t.TradeDate:yyyy-MM-dd}   {GetActionName(t.Action)}", t.NetAmountInDollars));
                 }
 
                 Section(group.Key, group.Total, lines);
@@ -111,14 +111,14 @@ internal partial class MainWindow
         }
         else
         {
-            foreach (var group in BreakdownReport.Closings(_book))
+            foreach (var group in BreakdownReport.GroupClosings(_book))
             {
                 var lines = new StackPanel { Spacing = 6 };
                 foreach (var c in group.Items)
                 {
                     var t = c.Trade;
-                    lines.Children.Add(DetailLine(
-                        $"{t.Day:yyyy-MM-dd}   {ActionName(t.Action)}   × {D(c.Quantity)}\n净额 {F(t.Cash)}    分摊成本 {F(c.Cost)}",
+                    lines.Children.Add(CreateDetailLine(
+                        $"{t.TradeDate:yyyy-MM-dd}   {GetActionName(t.Action)}   × {FormatQuantity(c.Quantity)}\n净额 {FormatAmount(t.NetAmountInDollars)}    分摊成本 {FormatAmount(c.Cost)}",
                         c.Gain));
                 }
 
@@ -128,7 +128,7 @@ internal partial class MainWindow
 
         if (!body.Children.OfType<Expander>().Any())
         {
-            body.Children.Add(Label("暂无记录"));
+            body.Children.Add(CreateLabel("暂无记录"));
         }
 
         return body;
@@ -141,7 +141,7 @@ internal partial class MainWindow
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Header = $"{name}    ·    {lines.Children.Count} 笔    /    {F(sum)} USD",
+                Header = $"{name}    ·    {lines.Children.Count} 笔    /    {FormatAmount(sum)} USD",
                 Content = lines
             });
         }

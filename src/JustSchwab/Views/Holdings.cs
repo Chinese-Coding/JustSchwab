@@ -14,13 +14,13 @@ internal partial class MainWindow
     /// <summary>
     /// 按当前选中的列排序。
     /// </summary>
-    private IEnumerable<HoldingRow> Sorted(IEnumerable<HoldingRow> holdings)
+    private IEnumerable<HoldingRow> SortHoldings(IEnumerable<HoldingRow> holdings)
     {
         if (_sort == "证券 / 合约")
         {
             return _ascending
-                ? holdings.OrderBy(h => h.Position.Code, StringComparer.Ordinal)
-                : holdings.OrderByDescending(h => h.Position.Code, StringComparer.Ordinal);
+                ? holdings.OrderBy(h => h.Position.Symbol, StringComparer.Ordinal)
+                : holdings.OrderByDescending(h => h.Position.Symbol, StringComparer.Ordinal);
         }
 
         Func<HoldingRow, decimal?> key = _sort switch
@@ -29,7 +29,7 @@ internal partial class MainWindow
             "占比" => h => h.Share,
             "浮动盈亏" => h => h.Floating,
             "收益率" => h => h.Return,
-            "已实现" => h => h.Position.Real,
+            "已实现" => h => h.Position.RealizedGain,
             "税后分配" => h => h.Position.Income,
             "总盈亏" => h => h.Total,
             _ => h => h.Value
@@ -46,7 +46,7 @@ internal partial class MainWindow
             }
 
             var order = _ascending ? Nullable.Compare(a, b) : Nullable.Compare(b, a);
-            return order != 0 ? order : string.CompareOrdinal(left.Position.Code, right.Position.Code);
+            return order != 0 ? order : string.CompareOrdinal(left.Position.Symbol, right.Position.Symbol);
         });
         return rows;
     }
@@ -54,10 +54,10 @@ internal partial class MainWindow
     /// <summary>
     /// 可点击排序的表头：再点一次反向。
     /// </summary>
-    private Button SortHeader(string title)
+    private Button CreateSortHeader(string title)
     {
         var active = _sort == title;
-        var button = Click(active ? title + (_ascending ? " ↑" : " ↓") : title, () =>
+        var button = CreateButton(active ? title + (_ascending ? " ↑" : " ↓") : title, () =>
         {
             _ascending = _sort == title ? !_ascending : title == "证券 / 合约";
             _sort = title;

@@ -11,12 +11,12 @@ internal partial class MainWindow
     private const int PageSize = 25;
     private int _ledgerPage;
     private readonly ComboBox _month = new() { Width = 132, CornerRadius = new CornerRadius(8) };
-    private readonly StackPanel _pager = Line();
+    private readonly StackPanel _pager = CreateRowPanel();
 
     /// <summary>
     /// 筛选条件变化后回到第一页并重画。
     /// </summary>
-    private void FirstPage()
+    private void GoToFirstPage()
     {
         if (_navigating)
         {
@@ -38,7 +38,7 @@ internal partial class MainWindow
         // 流水按日期升序存放，逆序遍历时同月交易相邻。
         for (var i = _rows.Count - 1; i >= 0; i--)
         {
-            var month = _rows[i].Day.ToString("yyyy-MM");
+            var month = _rows[i].TradeDate.ToString("yyyy-MM");
             if (choices[^1] != month)
             {
                 choices.Add(month);
@@ -54,11 +54,11 @@ internal partial class MainWindow
     /// <summary>切换月份后从第一页显示。</summary>
     private void ChangeMonth(object? sender, SelectionChangedEventArgs args)
     {
-        FirstPage();
+        GoToFirstPage();
     }
 
     /// <summary>切换到指定页并回到表格顶部。</summary>
-    private void Turn(int index)
+    private void GoToPage(int index)
     {
         _ledgerPage = index;
         _scroll.Offset = default;
@@ -68,14 +68,14 @@ internal partial class MainWindow
     /// <summary>
     /// 生成翻页按钮，返回当前页的行。
     /// </summary>
-    private IEnumerable<LedgerLine> PageRows(List<LedgerLine> filtered)
+    private IEnumerable<LedgerLine> GetPageRows(List<LedgerLine> filtered)
     {
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
         _ledgerPage = Math.Clamp(_ledgerPage, 0, pages - 1);
         _pager.Children.Clear();
         Nav("首页", 0);
         Nav("上一页", _ledgerPage - 1);
-        _pager.Children.Add(Label($"第 {_ledgerPage + 1} / {pages} 页    ·    每页 {PageSize} 行", 13));
+        _pager.Children.Add(CreateLabel($"第 {_ledgerPage + 1} / {pages} 页    ·    每页 {PageSize} 行", 13));
         Nav("下一页", _ledgerPage + 1);
         Nav("末页", pages - 1);
         var start = _ledgerPage * PageSize;
@@ -84,7 +84,7 @@ internal partial class MainWindow
 
         void Nav(string title, int target)
         {
-            var button = Click(title, () => Turn(target));
+            var button = CreateButton(title, () => GoToPage(target));
             button.FontSize = 13;
             button.Padding = new Thickness(12, 5);
             button.IsEnabled = target >= 0 && target < pages && target != _ledgerPage;

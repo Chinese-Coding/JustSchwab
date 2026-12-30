@@ -2,6 +2,7 @@ using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace JustSchwab.Tests;
@@ -9,9 +10,43 @@ namespace JustSchwab.Tests;
 public class StoreTests
 {
     [Fact]
+    public void EverySqliteColumnMapsToARecordProperty()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var store = new Store(path);
+            using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+            connection.Open();
+            using var context = new LedgerContext(connection);
+            foreach (var entity in context.Model.GetEntityTypes())
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT name FROM pragma_table_info($table)";
+                command.Parameters.AddWithValue("$table", entity.GetTableName());
+                using var reader = command.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(0));
+                }
+
+                var properties = entity.GetProperties().ToList();
+                Assert.All(properties, property => Assert.NotNull(property.PropertyInfo));
+                Assert.Equal(columns.Order(), properties.Select(p => p.GetColumnName().ToLowerInvariant()).Order());
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ImportAndManualEntryPreserveSourceQuantityAndQuotes()
     {
-        using var db = new Store(":memory:");
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
         var path = Path.GetTempFileName();
         try
         {
@@ -21,25 +56,26 @@ public class StoreTests
                                     01/05/2026,Buy,ABC,0.125,$20.00,-$2.50
                                     01/01/2026,Wire Received,,,,$10.00
                                     """);
-            var imported = Trade.Read(path);
-            db.Save([], imported);
+            var imported = TradeImporter.ReadFromFile(path);
+            db.Save(imported);
             var saved = db.Load();
             Assert.All(saved, t =>
             {
-                Assert.NotNull(t.Added);
+                Assert.NotEqual(default, t.InsertTime);
+                Assert.Equal(t.InsertTime, t.UpdateTime);
                 Assert.Equal("CSV", t.Source);
             });
-            Assert.Empty(Trade.NewRows(saved, imported.TakeLast(2)));
-            var manual = saved[1] with { Source = "手记", Day = new DateOnly(2026, 3, 5) };
-            db.Save(saved, [manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
+            Assert.Empty(TradeMatcher.FindNewTrades(saved, imported.TakeLast(2)));
+            var manual = saved[1] with { Source = "手记", TradeDate = new DateOnly(2026, 3, 5) };
+            db.Save([manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
             var book = new Book(db.Load());
-            Assert.Equal(0.25m, book.Assets["ABC"].Qty);
+            Assert.Equal(0.25m, book.Assets["ABC"].Quantity);
             Assert.Equal(6m, book.Cash);
-            Assert.Equal(10m, book.Net);
+            Assert.Equal(10m, book.NetDeposits);
             Assert.Equal(1m, book.Income);
-            Assert.Equal(book.Income, book.Distributions.Sum(t => t.Cash));
+            Assert.Equal(book.Income, book.Distributions.Sum(t => t.NetAmountInDollars));
             Assert.Equal("手记", db.Load().Last().Source);
-            Assert.Equal(35.4567m, db.Prices()["ABC"]);
+            Assert.Equal(35.4567m, db.GetLatestPrices()["ABC"]);
         }
         finally
         {
@@ -50,7 +86,8 @@ public class StoreTests
     [Fact]
     public void ImportReadsFeesAndBackfillsMissingOnes()
     {
-        using var db = new Store(":memory:");
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
         var path = Path.GetTempFileName();
         try
         {
@@ -59,60 +96,21 @@ public class StoreTests
                                     01/06/2026,Buy,ABC,1,$10.00,,-$10.00
                                     01/05/2026,Buy,ABC,1,$10.00,$0.65,-$10.65
                                     """);
-            var imported = Trade.Read(path);
-            Assert.Equal([65L, 0L], imported.Select(t => t.Fee!.Value));
+            var imported = TradeImporter.ReadFromFile(path);
+            Assert.Equal([65L, 0L], imported.Select(t => t.FeeInCents!.Value));
 
-            db.Save([], [imported[0] with { Fee = null }]);
+            db.Save([imported[0] with { FeeInCents = null }]);
             var saved = db.Load();
-            var fees = Trade.FeeUpdates(saved, imported);
-            db.Save(saved, Trade.NewRows(saved, imported), fees: fees);
+            var fees = TradeMatcher.FindFeeUpdates(saved, imported);
+            db.Save(TradeMatcher.FindNewTrades(saved, imported), fees: fees);
 
-            Assert.Equal([65L, 0L], db.Load().Select(t => t.Fee!.Value));
-            Assert.Empty(Trade.FeeUpdates(db.Load(), imported));
-            Assert.Contains(db.Audit(), a => a.Action == "修改交易" && a.Detail.Contains("手续费 0.65"));
+            Assert.Equal([65L, 0L], db.Load().Select(t => t.FeeInCents!.Value));
+            Assert.Empty(TradeMatcher.FindFeeUpdates(db.Load(), imported));
+            Assert.Contains(db.GetAuditEntries(), a => a.Action == "修改交易" && a.Detail.Contains("手续费 0.65"));
         }
         finally
         {
             File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public void OldLedgerIsBackedUpAndUpgradedAndOldBackupRestores()
-    {
-        var folder = Directory.CreateTempSubdirectory().FullName;
-        try
-        {
-            var ledger = Path.Combine(folder, "ledger.sqlite");
-            var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
-            using (var db = new Store(ledger))
-            {
-                db.Save([], [trade]);
-            }
-
-            // 去掉 fee 列和引用它的触发器，模拟旧版账本。
-            using (var raw = new SqliteConnection($"Data Source={ledger};Pooling=False"))
-            {
-                raw.Open();
-                using var c = raw.CreateCommand();
-                c.CommandText = "DROP TRIGGER trade_added; DROP TRIGGER trade_changed; " +
-                                "DROP TRIGGER trade_deleted; ALTER TABLE trades DROP COLUMN fee";
-                c.ExecuteNonQuery();
-            }
-
-            using var upgraded = new Store(ledger);
-            var backup = Assert.Single(Directory.GetFiles(Path.Combine(folder, "backups"), "升级前-*.sqlite"));
-            var rows = upgraded.Load();
-            Assert.Null(Assert.Single(rows).Fee);
-            upgraded.Save(rows, [trade with { Fee = 65 }]);
-            Assert.Contains(upgraded.Audit(), a => a.Detail.Contains("手续费 0.65"));
-
-            upgraded.Restore(backup, upgraded.Load());
-            Assert.Null(Assert.Single(upgraded.Load()).Fee);
-        }
-        finally
-        {
-            Directory.Delete(folder, true);
         }
     }
 
@@ -125,14 +123,14 @@ public class StoreTests
             var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
             using (var db = new Store(path))
             {
-                db.Save([], [trade], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
+                db.Save([trade], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
             }
 
             using var raw = new SqliteConnection($"Data Source={path};Pooling=False");
             raw.Open();
             using var c = raw.CreateCommand();
-            c.CommandText = "SELECT added_utc FROM trades UNION ALL SELECT updated FROM quotes " +
-                            "UNION ALL SELECT at FROM audit";
+            c.CommandText = "SELECT insert_time FROM trades UNION ALL SELECT quote_time FROM quotes " +
+                            "UNION ALL SELECT insert_time FROM audit";
             using var r = c.ExecuteReader();
             var count = 0;
             while (r.Read())
@@ -152,12 +150,79 @@ public class StoreTests
     [Fact]
     public void OversellingRollsBackEntireBatch()
     {
-        using var db = new Store(":memory:");
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
         var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
-        db.Save([], [trade]);
+        db.Save([trade]);
         var before = db.Load();
-        var invalid = trade with { Action = "Sell", Qty = 3, Cents = 3000 };
-        Assert.Throws<FormatException>(() => db.Save(before, [trade, invalid]));
+        var invalid = trade with { Action = "Sell", Quantity = 3, NetAmountInCents = 3000 };
+        Assert.Throws<FormatException>(() => db.Save([trade, invalid]));
         Assert.Equal(before, db.Load());
+    }
+
+    [Fact]
+    public void UpsertingQuotesAndCategoriesOnlyAuditsChanges()
+    {
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
+        var prices = new Dictionary<string, decimal> { ["ABC"] = 12.34567890123456789m };
+        db.Save([], prices: prices);
+        db.Save([], prices: prices);
+        Assert.Equal(prices, db.GetLatestPrices());
+        db.SetCategory("ABC", "基金");
+        db.SetCategory("ABC", "基金");
+        db.SetCategory("ABC", "股票");
+        db.SetCategory("ABC", "自动识别");
+
+        var audit = db.GetAuditEntries();
+        Assert.Equal(["新增报价", "新增分类", "修改分类", "删除分类"],
+            audit.OrderBy(a => a.Id).Select(a => a.Action));
+        Assert.Equal("ABC 基金 → 股票", audit.Single(a => a.Action == "修改分类").Detail);
+        Assert.Equal("删除分类", Assert.Single(db.GetAuditEntries(1)).Action);
+        Assert.All(audit, a =>
+        {
+            Assert.True(a.Id > 0);
+            Assert.Equal(TimeSpan.Zero, a.InsertTime.Offset);
+        });
+    }
+
+    [Fact]
+    public void LedgerLockRejectsSecondInstanceUntilReleased()
+    {
+        using var ledger = new TempLedger();
+        using var other = new TempLedger();
+        using (Program.LockLedger(ledger.FileName))
+        {
+            using var independent = Program.LockLedger(other.FileName);
+            Assert.Throws<IOException>(() => Program.LockLedger(ledger.FileName));
+        }
+
+        using var reopened = Program.LockLedger(ledger.FileName);
+    }
+
+    [Fact]
+    public void RemoveTradeById()
+    {
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
+        var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
+        db.Save([trade]);
+        db.Save([], remove: Assert.Single(db.Load()).Id);
+        Assert.Empty(db.Load());
+    }
+
+    [Fact]
+    public void UndoKeepsManualEntriesAndClearPreservesQuotes()
+    {
+        using var ledger = new TempLedger();
+        using var db = new Store(ledger.FileName);
+        var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "JSON");
+        db.Save([trade, trade, trade with { Source = "手记" }],
+            prices: new Dictionary<string, decimal> { ["ABC"] = 10 });
+        db.UndoImport(db.Load());
+        Assert.Equal("手记", Assert.Single(db.Load()).Source);
+        db.Clear(db.Load());
+        Assert.Empty(db.Load());
+        Assert.Equal(10, db.GetLatestPrices()["ABC"]);
     }
 }

@@ -14,8 +14,8 @@ internal static class ActivityFilter
     {
         var kind = action switch
         {
-            _ when Book.Dividend(action) => "分红",
-            _ when Book.DividendTax(action) => "股息扣税",
+            _ when TradeActions.IsDividend(action) => "分红",
+            _ when TradeActions.IsDividendTax(action) => "股息扣税",
             "Reinvest Shares" => "再投资买入",
             "Buy" or "Buy to Cover" => "买入",
             "Sell" or "Sell Short" => "卖出",
@@ -27,7 +27,7 @@ internal static class ActivityFilter
             "Service Fee" => "费用",
             "Journal" => "转账",
             "Long Term Cap Gain" or "Short Term Cap Gain" => "资本利得分配",
-            _ when Book.Expiry(action) => "到期与兑付",
+            _ when TradeActions.IsOptionExpiration(action) => "到期与兑付",
             _ => "其他"
         };
         return selected switch

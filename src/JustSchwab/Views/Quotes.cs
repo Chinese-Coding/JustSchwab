@@ -9,7 +9,7 @@ internal partial class MainWindow
 {
     // 这个文件存在表示用户关闭了“启动时更新”。
     private static readonly string Offline = Path.Combine(Program.Root, "quotes.offline");
-    private readonly TextBlock _quoteStatus = Label("", 12);
+    private readonly TextBlock _quoteStatus = CreateLabel("", 12);
     private readonly Button _refresh;
     private Dictionary<string, string> _quoteTimes = new();
     private bool _closed;
@@ -34,12 +34,12 @@ internal partial class MainWindow
                     await File.WriteAllTextAsync(Offline, "");
                 }
 
-                Log.Info("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
+                Log.Information("启动时更新报价：" + (auto.IsChecked == true ? "开启" : "关闭"));
             }
             catch (Exception ex)
             {
                 Log.Error("无法保存行情偏好", ex);
-                await Message("无法保存行情偏好", ex.Message);
+                await ShowMessageAsync("无法保存行情偏好", ex.Message);
             }
         };
         _refresh.FontSize = 12;
@@ -50,7 +50,7 @@ internal partial class MainWindow
         _quoteStatus.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         _quoteStatus.Text = "Yahoo Finance · 美元报价可能延迟，国债请手填或导入";
         var footer = new DockPanel { Margin = new Thickness(2, 8, 0, 0) };
-        var controls = Line(ThemePicker(), auto, _refresh);
+        var controls = CreateRowPanel(CreateThemePicker(), auto, _refresh);
         controls.Margin = new Thickness(12, 0, 0, 0);
         Dock(footer, controls, Avalonia.Controls.Dock.Right);
         footer.Children.Add(new StackPanel
@@ -65,7 +65,7 @@ internal partial class MainWindow
         {
             if (_rows.Count > 0 && auto.IsChecked == true)
             {
-                await UpdateQuotes();
+                await UpdateQuotesAsync();
             }
         };
     }
@@ -73,7 +73,7 @@ internal partial class MainWindow
     /// <summary>
     /// 并发查询所有持仓的报价（最多同时 3 个），成功的写入账本，失败的保留原值。
     /// </summary>
-    private async Task UpdateQuotes()
+    private async Task UpdateQuotesAsync()
     {
         if (!_refresh.IsEnabled)
         {
@@ -83,11 +83,11 @@ internal partial class MainWindow
         _refresh.IsEnabled = false;
         _quoteStatus.Text = "正在查询 Yahoo Finance…";
         var snapshot = _rows;
-        var holdings = _book.OpenPositions();
-        Log.Info($"开始更新报价：{holdings.Count} 项持仓");
+        var holdings = _book.GetOpenPositions();
+        Log.Information($"开始更新报价：{holdings.Count} 项持仓");
         try
         {
-            var (decimals, dictionary, bad) = await QuoteUpdate.FetchAll(holdings);
+            var (decimals, dictionary, bad) = await QuoteUpdate.FetchAllAsync(holdings);
             if (_closed)
             {
                 return;
@@ -96,22 +96,22 @@ internal partial class MainWindow
             // 查询期间账本被重新加载过，这次结果作废。
             if (snapshot != _rows)
             {
-                Log.Warn("报价结果作废：查询期间账本有变动");
+                Log.Warning("报价结果作废：查询期间账本有变动");
                 _quoteStatus.Text = "账本有变动，请重新刷新报价";
                 return;
             }
 
             if (decimals.Count > 0)
             {
-                _db.Save(_rows, [], prices: decimals, timestamps: dictionary);
+                _db.Save([], prices: decimals, timestamps: dictionary);
                 Reload();
             }
 
-            Log.Info($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
+            Log.Information($"报价更新结束：成功 {decimals.Count}，未更新 {bad.Count}");
             var failedCodes = string.Join("、", bad.Select(r => r.Code));
             if (bad.Count > 0)
             {
-                Log.Warn("未更新的代码：" + failedCodes);
+                Log.Warning("未更新的代码：" + failedCodes);
             }
 
             _quoteStatus.Text = $"Yahoo Finance · {DateTime.Now:HH:mm} 更新 {decimals.Count}/{holdings.Count} 项，报价可能延迟"
