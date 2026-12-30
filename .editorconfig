@@ -8,6 +8,13 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 4
 
+# Rider 的 SQL 格式化开关也适用于宿主文件中的 SQL。
+ij_sql_disable_formatting = true
+
+[*.sql]
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
 [*.{csproj,slnx,props,targets}]
 indent_size = 2
 
@@ -16,8 +23,21 @@ dotnet_sort_system_directives_first = true
 csharp_new_line_before_open_brace = all
 csharp_prefer_braces = true:warning
 dotnet_diagnostic.IDE0011.severity = warning
-csharp_preserve_single_line_blocks = false
-csharp_preserve_single_line_statements = false
+csharp_preserve_single_line_blocks = true
+csharp_preserve_single_line_statements = true
+
+# Rider / ReSharper 将简单属性和访问器合并为一行。
+resharper_csharp_keep_existing_declaration_block_arrangement = false
+resharper_csharp_place_abstract_accessorholder_on_single_line = true
+resharper_csharp_place_simple_accessorholder_on_single_line = true
+resharper_csharp_place_simple_accessor_on_single_line = true
+
+# 简单分支尽量单行，保留大括号。
+resharper_csharp_keep_existing_embedded_arrangement = false
+resharper_csharp_keep_existing_embedded_block_arrangement = false
+resharper_csharp_simple_embedded_statement_style = on_single_line
+resharper_csharp_simple_embedded_block_style = on_single_line
+resharper_csharp_place_else_on_new_line = false
 
 # C# 命名规则见 CLAUDE.md。构建时通过 SDK 内置分析器检查 IDE1006。
 dotnet_diagnostic.IDE1006.severity = warning
