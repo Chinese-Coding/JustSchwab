@@ -44,7 +44,8 @@ internal partial class Book
         };
     }
 
-    public Book(IEnumerable<Trade> rows)
+    // asOf 是账本截止日，判断期权是否过期时用它；默认是今天。
+    public Book(IEnumerable<Trade> rows, DateOnly? asOf = null)
     {
         // 内部转账成对出现，按（日期, 代码）累加数量，正常情况下应抵消为 0。
         var journals = new Dictionary<(DateOnly, string), decimal>();
@@ -186,7 +187,7 @@ internal partial class Book
         {
             var parts = p.code.Split(' ');
             if (parts.Length >= 2 && DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var exp) &&
-                exp < Market.Today())
+                exp < (asOf ?? Market.Today()))
             {
                 issues.Add(p.code + " 到期待核对");
             }

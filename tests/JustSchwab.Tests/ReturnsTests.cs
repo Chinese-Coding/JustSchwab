@@ -31,6 +31,26 @@ public class ReturnsTests
     }
 
     [Fact]
+    public void PeriodReturnIsNotAnnualized()
+    {
+        var start = new DateOnly(2026, 1, 31);
+        var end = new DateOnly(2026, 2, 28);
+        Assert.Equal(.05, Returns.Period([], 100, 105, start, end)!.Value, 8);
+        // 期末当天的入金不带来收益。
+        var late = new Trade(end, "Wire Received", "", 0, 0, 5000, "", "CSV");
+        Assert.Equal(.05, Returns.Period([late], 100, 155, start, end)!.Value, 8);
+    }
+
+    [Fact]
+    public void FirstPeriodStartsAtFirstDeposit()
+    {
+        var deposit = new Trade(new DateOnly(2026, 4, 15), "Wire Received", "", 0, 0, 10000, "", "CSV");
+        var rate = Returns.Period([deposit], 0, 105, new DateOnly(2026, 3, 31), new DateOnly(2026, 4, 30));
+        Assert.Equal(.05, rate!.Value, 8);
+        Assert.Null(Returns.Period([], 0, 0, new DateOnly(2026, 3, 31), new DateOnly(2026, 4, 30)));
+    }
+
+    [Fact]
     public void ShortOrMissingHistoryHasNoRate()
     {
         Assert.Null(Returns.Annualized([], 100, Today));

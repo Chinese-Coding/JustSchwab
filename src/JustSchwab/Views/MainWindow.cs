@@ -15,11 +15,13 @@ namespace JustSchwab.Views;
 
 // 主窗口。MainWindow 是 partial class，拆在 Views/ 下多个文件里：
 // 本文件负责布局、导航和四个页面的表格；Appearance 配色与主题；Breakdown 收益明细；Categories 类别筛选；
-// DataTools “数据”菜单；Dialogs 弹窗、记账和导入；Holdings 持仓计算与排序；Paging 分页；Quotes 报价。
+// DataTools “数据”菜单；Dialogs 弹窗、记账和导入；Holdings 持仓计算与排序；Monthly 月度汇总；Paging 分页；Quotes 报价。
 internal partial class MainWindow : Window
 {
     private readonly Store _db;
+    private readonly Func<DateOnly> _today;
 
+    // todo: 如果后面交易很多的话, 全放在内存里面是否合适呢? 这是不是也是占用内存比较大的原因呢
     // _rows、_book、_prices 是当前账本的内存副本，Reload() 时整体刷新。
     private List<Trade> _rows = [];
     private Book _book = new([]);
@@ -140,9 +142,12 @@ internal partial class MainWindow : Window
     }
 
     // 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
-    public MainWindow(Store store, bool? updateOnStartup = null)
+    public MainWindow(Store store, bool? updateOnStartup = null, Func<DateOnly>? today = null,
+        Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
     {
         _db = store;
+        _today = today ?? Market.Today;
+        _history = history;
         _content.Name = "LedgerTable";
         _countLabel.Name = "ResultCount";
         _month.Name = "MonthFilter";
@@ -238,6 +243,7 @@ internal partial class MainWindow : Window
         _rows = _db.Load();
         _book = new Book(_rows);
         _prices = _db.Prices();
+        _closes = _db.Closes();
         _db.ApplyCategories(_book);
         _quoteTimes = _db.QuoteTimes();
         PopulateMonths();
@@ -251,7 +257,7 @@ internal partial class MainWindow : Window
         var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.issues.Count > 0 ? $"账本有 {_book.issues.Count} 项待核对" : "";
         Stat("账户估值", F(total), hint: unknown);
         Stat("累计总盈亏", F(total - _book.net), true, hint: unknown);
-        var today = Market.Today();
+        var today = _today();
         double? rate = total is { } value ? Returns.Annualized(_book.transfers, value, today) : null;
         var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
         Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
@@ -388,7 +394,7 @@ internal partial class MainWindow : Window
             0 => [180, 80, 74, 74, 74, 74, 74, 64, 74, 70, 74, 74, 74],
             1 => [230, 135, 135, 135, 135, 135],
             2 => [96, 198, 110, 78, 78, 92, 96, 220, 56],
-            _ => [157, 157, 157, 157, 157, 157, 110]
+            _ => [120, 110, 130, 110, 120, 110, 80, 130, 90]
         };
     }
 
@@ -513,7 +519,7 @@ internal partial class MainWindow : Window
                 // 只看扣税时不合并，否则显示的会是税后股息。
                 var lines = merge && selected != "股息扣税"
                     ? DividendMerge.Rows(all)
-                    : all.Select(t => new[] { t }).ToList();
+                    : [.. all.Select(t => new[] { t })];
                 // 合并行里任意一条符合筛选，就整行保留，避免只显示税前金额。
                 var filtered = lines.Where(line => line.Any(t =>
                     (_month.SelectedIndex <= 0 || t.Day.ToString("yyyy-MM") == _month.SelectedItem as string)
@@ -574,29 +580,12 @@ internal partial class MainWindow : Window
             }
             default:
             {
-                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金", "手续费");
-                var monthly = new List<object[]>();
-                var last = new Book([]);
-                // 每月用“截至月末的账本”减“截至上月末的账本”得到当月数字。
-                foreach (var m in _rows.GroupBy(t => t.Day.ToString("yyyy-MM")))
+                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金", "手续费", "月末估值", "收益率");
+                ToolTip.SetTip((Control)_content.Children[0],
+                    "收益率按资金加权计算，是这段时间的实际收益，不年化。本月和今年截至今天。");
+                foreach (var row in MonthlyRows())
                 {
-                    var next = new Book(_rows.TakeWhile(t => t.Day <= m.Last().Day));
-                    var jump = Click(m.Key + "   ›", () => OpenLedger(period: m.Key));
-                    jump.Foreground = Link;
-                    jump.Background = Brushes.Transparent;
-                    jump.Padding = new Thickness(0, 5);
-                    monthly.Add([
-                        jump, F(next.net - last.net), F(next.real - last.real), F(next.income - last.income),
-                        F(next.real + next.income - last.real - last.income), F(next.cash),
-                        // 当月一笔手续费记录都没有时显示“—”，避免误读为零。
-                        m.All(t => t.Fee == null) ? "—" : F(m.Sum(t => t.Fee ?? 0) / 100m)
-                    ]);
-                    last = next;
-                }
-
-                foreach (var m in monthly.AsEnumerable().Reverse())
-                {
-                    Add(m);
+                    Add(row);
                 }
 
                 break;
@@ -620,7 +609,14 @@ internal partial class MainWindow : Window
             _countLabel.Text += $"    ·    {unpriced} 项缺报价，未计入占比";
         }
 
-        _filters.IsVisible = _page != 3;
+        if (_page == 3)
+        {
+            _countLabel.Text = "";
+            _filters.Children.Add(FillButton());
+            _filters.Children.Add(_fillStatus);
+        }
+
+        _filters.IsVisible = true;
         if (_rows.Count == 0)
         {
             _content.Children.Clear();
@@ -727,7 +723,7 @@ internal partial class MainWindow : Window
         // ProfitColumn：需要按盈亏着色的列。NumberColumn：需要右对齐的列。
         bool ProfitColumn(int i)
         {
-            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 };
+            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 or 8 };
         }
 
         bool NumberColumn(int i)

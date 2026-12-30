@@ -1,3 +1,4 @@
+using JustSchwab.Models;
 using System.Globalization;
 using System.Text.Json;
 using JustSchwab.Services;
@@ -37,5 +38,24 @@ public class MarketTests
         Assert.Throws<InvalidDataException>(() => Market.Parse(Response("USD", 1), "XYZ"));
         Assert.Throws<InvalidDataException>(() => Market.Parse(Response("EUR", 1), "ABC"));
         Assert.Throws<InvalidDataException>(() => Market.Parse(Response("USD", 6), "ABC"));
+    }
+
+    [Theory]
+    [InlineData("ABC", "ABC")]
+    [InlineData("BRKB", "BRK.B")]
+    [InlineData("ABC 01/16/2026 40.00 P", "O:ABC260116P00040000")]
+    [InlineData("912797AB1", null)]
+    public void MassiveTickerCoversExpiredOptions(string code, string? expected)
+    {
+        Assert.Equal(expected, Market.Ticker(new Position(code).kind, code, true));
+    }
+
+    [Fact]
+    public void ParsesDailyBarsByEasternDate()
+    {
+        // 2026-04-30 00:00 美东时间。
+        var bars = Market.ParseBars("""{"results":[{"t":1777521600000,"c":271.35}]}""");
+        Assert.Equal(271.35m, bars[new DateOnly(2026, 4, 30)]);
+        Assert.Empty(Market.ParseBars("""{"resultsCount":0}"""));
     }
 }

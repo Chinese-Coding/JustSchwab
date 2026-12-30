@@ -29,6 +29,24 @@ CREATE TABLE IF NOT EXISTS quotes
     updated TEXT
 ) STRICT;
 
+-- 历史收盘价，算月度和年度收益率用。day 是估值日（月末），source 是 Massive 或 手记。
+CREATE TABLE IF NOT EXISTS closes
+(
+    symbol TEXT NOT NULL,
+    day    TEXT NOT NULL,
+    price  TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (symbol, day)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS close_entered
+    AFTER INSERT ON closes
+    WHEN NEW.source = '手记'
+BEGIN
+INSERT INTO audit(at, action, detail)
+VALUES (strftime('%Y-%m-%d %H:%M:%fZ', 'now'), '录入历史价格', NEW.symbol || ' ' || NEW.day || ' ' || NEW.price);
+END;
+
 -- 用户手动指定的证券类别。
 CREATE TABLE IF NOT EXISTS categories
 (

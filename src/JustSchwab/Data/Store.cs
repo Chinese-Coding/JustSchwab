@@ -170,6 +170,60 @@ internal class Store : IDisposable
         return (long)c.ExecuteScalar()! == 1;
     }
 
+    /// <summary>
+    /// 判断现在的 SQLite 里面有没有某张表
+    /// </summary>
+    /// <param name="path"></param>
+    /// <param name="name"></param>
+    /// <returns></returns>
+    private static bool HasTable(string path, string name)
+    {
+        using var db = Open(path, SqliteOpenMode.ReadOnly);
+        using var c = db.CreateCommand();
+        c.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=$name";
+        c.Parameters.AddWithValue("$name", name);
+        return (long)c.ExecuteScalar()! == 1;
+    }
+
+    // (代码, 估值日) -> 历史收盘价。
+    public Dictionary<(string, DateOnly), decimal> Closes()
+    {
+        using var c = _db.CreateCommand();
+        c.CommandText = "SELECT symbol,day,price FROM closes";
+        using var r = c.ExecuteReader();
+        var closes = new Dictionary<(string, DateOnly), decimal>();
+        while (r.Read())
+        {
+            closes[(r.GetString(0), DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd"))] = r.GetDecimal(2);
+        }
+
+        return closes;
+    }
+
+    // 写入历史价格；价格为 null 表示删除。
+    public void SaveCloses(IEnumerable<(string Symbol, DateOnly Day, decimal? Price)> closes, string source)
+    {
+        using var tx = _db.BeginTransaction();
+        foreach (var (symbol, day, price) in closes)
+        {
+            var date = day.ToString("yyyy-MM-dd");
+            if (price is not { } value)
+            {
+                Execute("DELETE FROM closes WHERE symbol=$p0 AND day=$p1", tx, symbol, date);
+            }
+            else if (value < 0)
+            {
+                throw new Exception("价格不能为负");
+            }
+            else
+            {
+                Execute("INSERT OR REPLACE INTO closes VALUES($p0,$p1,$p2,$p3)", tx, symbol, date, value, source);
+            }
+        }
+
+        tx.Commit();
+    }
+
     // 清空交易，保留分类和报价。返回清空前自动备份的路径。
     public string Clear(List<Trade> current)
     {
@@ -201,7 +255,7 @@ internal class Store : IDisposable
 
         try
         {
-            _ = new Book(current.Except(batch).ToList());
+            _ = new Book([.. current.Except(batch)]);
         }
         catch (FormatException e)
         {
@@ -227,6 +281,10 @@ internal class Store : IDisposable
         Inspect(path);
         // 旧版备份没有手续费列。
         var fee = HasFee(path) ? "fee" : "NULL";
+        // 没有历史价格表的旧备份，保留当前的历史价格。
+        var closes = HasTable(path, "closes")
+            ? "DELETE FROM main.closes; INSERT INTO main.closes SELECT symbol,day,price,source FROM src.closes;"
+            : "";
         var temp = Path.GetTempFileName();
         try
         {
@@ -249,6 +307,7 @@ internal class Store : IDisposable
                              SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,{fee} FROM src.trades;
                          INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
                          INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
+                         {closes}
                          """, tx);
                 _ = new Book(Load(tx));
                 tx.Commit();

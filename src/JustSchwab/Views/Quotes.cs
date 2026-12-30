@@ -85,7 +85,7 @@ internal partial class MainWindow
                 await limit.WaitAsync();
                 try
                 {
-                    var ticker = Market.Ticker(p);
+                    var ticker = Market.Ticker(p.kind, p.code);
                     if (ticker == null)
                     {
                         return (Code: p.code, Price: 0m, Time: "", Error: "需手填或导入");
