@@ -418,7 +418,7 @@ internal partial class MainWindow : Window
             0 => [180, 80, 74, 74, 74, 74, 74, 64, 74, 70, 74, 74, 74],
             1 => [230, 135, 135, 135, 135, 135],
             2 => [96, 198, 110, 78, 78, 92, 96, 220, 56],
-            _ => [120, 110, 130, 110, 120, 110, 80, 130, 90]
+            _ => [100, 96, 120, 96, 100, 130, 110, 100, 76, 120, 90]
         };
     }
 
@@ -604,8 +604,10 @@ internal partial class MainWindow : Window
             }
             default:
             {
-                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金", "手续费", "月末估值", "收益率");
+                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "未实现盈亏变动", "当月总盈亏", "月末现金", "手续费", "月末估值", "收益率");
                 ToolTip.SetTip((Control)_content.Children[0],
+                    "总盈亏 = 期末估值 − 期初估值 − 净入金，全年行按全年计算。\n" +
+                    "未实现盈亏变动 = 总盈亏 − 已实现合计。\n" +
                     "收益率按资金加权计算，是这段时间的实际收益，不年化。本月和今年截至今天。");
                 foreach (var row in BuildMonthlyRows())
                 {
@@ -748,7 +750,7 @@ internal partial class MainWindow : Window
         // ProfitColumn：需要按盈亏着色的列。NumberColumn：需要右对齐的列。
         bool ProfitColumn(int i)
         {
-            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 or 8 };
+            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 6 or 10 };
         }
 
         bool NumberColumn(int i)

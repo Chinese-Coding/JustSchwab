@@ -196,14 +196,20 @@ public class MainWindowTests
 
         screen.Click("月度汇总");
         // 第 1 行是全年，第 13 行是 1 月。
-        Assert.Equal("缺 3 项价格", Cell(13, 7));
-        Assert.Equal("—", Cell(13, 8));
+        Assert.Equal("未实现盈亏变动", Cell(0, 5));
+        Assert.Equal("当月总盈亏", Cell(0, 6));
+        Assert.Equal("—", Cell(13, 5));
+        Assert.Equal("—", Cell(13, 6));
+        Assert.Equal("缺 3 项价格", Cell(13, 9));
+        Assert.Equal("—", Cell(13, 10));
         screen.Click("补齐历史价格");
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(["SPY", "ABC", "O:ABC260116P00040000", "XYZ"], asked.OrderBy(t => t != "SPY").ThenBy(t => t));
-        Assert.NotEqual("—", Cell(13, 8));
-        Assert.NotEqual("—", Cell(1, 8));
+        Assert.NotEqual("—", Cell(13, 5));
+        Assert.NotEqual("—", Cell(13, 6));
+        Assert.NotEqual("—", Cell(13, 10));
+        Assert.NotEqual("—", Cell(1, 10));
         Assert.Equal("2026 全年", Cell(1, 0));
     }
 

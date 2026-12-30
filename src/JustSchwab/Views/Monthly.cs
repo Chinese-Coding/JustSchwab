@@ -167,7 +167,8 @@ internal partial class MainWindow
 
             table.Add(
             [
-                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal), FormatAmount(row.Cash),
+                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal),
+                FormatAmount(row.UnrealizedChange), FormatAmount(row.TotalProfit), FormatAmount(row.Cash),
                 FormatAmount(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
             ]);
         }
