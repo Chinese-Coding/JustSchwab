@@ -78,45 +78,6 @@ public class StoreTests
     }
 
     [Fact]
-    public void OldLedgerIsBackedUpAndUpgradedAndOldBackupRestores()
-    {
-        var folder = Directory.CreateTempSubdirectory().FullName;
-        try
-        {
-            var ledger = Path.Combine(folder, "ledger.sqlite");
-            var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
-            using (var db = new Store(ledger))
-            {
-                db.Save([], [trade]);
-            }
-
-            // 去掉 fee 列和引用它的触发器，模拟旧版账本。
-            using (var raw = new SqliteConnection($"Data Source={ledger};Pooling=False"))
-            {
-                raw.Open();
-                using var c = raw.CreateCommand();
-                c.CommandText = "DROP TRIGGER trade_added; DROP TRIGGER trade_changed; " +
-                                "DROP TRIGGER trade_deleted; ALTER TABLE trades DROP COLUMN fee";
-                c.ExecuteNonQuery();
-            }
-
-            using var upgraded = new Store(ledger);
-            var backup = Assert.Single(Directory.GetFiles(Path.Combine(folder, "backups"), "升级前-*.sqlite"));
-            var rows = upgraded.Load();
-            Assert.Null(Assert.Single(rows).Fee);
-            upgraded.Save(rows, [trade with { Fee = 65 }]);
-            Assert.Contains(upgraded.Audit(), a => a.Detail.Contains("手续费 0.65"));
-
-            upgraded.Restore(backup, upgraded.Load());
-            Assert.Null(Assert.Single(upgraded.Load()).Fee);
-        }
-        finally
-        {
-            Directory.Delete(folder, true);
-        }
-    }
-
-    [Fact]
     public void StoredTimesAreUtcTextEndingInZ()
     {
         var path = Path.GetTempFileName();
@@ -131,8 +92,8 @@ public class StoreTests
             using var raw = new SqliteConnection($"Data Source={path};Pooling=False");
             raw.Open();
             using var c = raw.CreateCommand();
-            c.CommandText = "SELECT added_utc FROM trades UNION ALL SELECT updated FROM quotes " +
-                            "UNION ALL SELECT at FROM audit";
+            c.CommandText = "SELECT insert_time FROM trades UNION ALL SELECT quote_time FROM quotes " +
+                            "UNION ALL SELECT insert_time FROM audit";
             using var r = c.ExecuteReader();
             var count = 0;
             while (r.Read())

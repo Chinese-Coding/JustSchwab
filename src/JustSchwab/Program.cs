@@ -95,7 +95,15 @@ internal class Program : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)
         {
-            life.MainWindow = new MainWindow(new Store(FileName));
+            try
+            {
+                life.MainWindow = new MainWindow(new Store(FileName));
+            }
+            catch (InvalidDataException e)
+            {
+                Log.Error("账本格式不兼容", e);
+                life.MainWindow = AppFolders.IncompatibleLedger(FileName);
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

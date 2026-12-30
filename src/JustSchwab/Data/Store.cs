@@ -41,62 +41,58 @@ internal class Store : IDisposable
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 
-    /// <summary>
-    /// 打开账本：建表和触发器，缺少手续费列的账本先备份再升级。
-    /// </summary>
+    /// <summary>首个带版本号的账本格式，旧库没有版本号。</summary>
+    internal const int SchemaVersion = 1;
+
+    /// <summary>只初始化空库，不修改不兼容的旧账本。</summary>
     public Store(string file)
     {
-        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
-        _db.Open();
-        // SQLite 打开内存库后返回的文件名为空，保留内存标识以跳过自动备份。
+        _db = Open(file);
         DataSource = file == ":memory:" ? file : _db.DataSource;
-        var upgrade = NeedsFeeColumn();
-        if (upgrade)
+        try
         {
-            AutoBackup("升级前");
-        }
+            using var tx = _db.BeginTransaction();
+            using var command = _db.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = "SELECT count(*) FROM sqlite_schema";
+            if ((long)command.ExecuteScalar()! == 0 && Version(command) == 0)
+            {
+                Execute(Schema(), tx);
+            }
 
-        using var tx = _db.BeginTransaction();
-        if (upgrade)
+            CheckFormat(command);
+            tx.Commit();
+        }
+        catch
         {
-            // 交易触发器要重建，操作记录才会包含手续费。
-            Execute("""
-                    ALTER TABLE trades ADD COLUMN fee INTEGER;
-                    DROP TRIGGER IF EXISTS trade_added;
-                    DROP TRIGGER IF EXISTS trade_changed;
-                    DROP TRIGGER IF EXISTS trade_deleted;
-                    """, tx);
+            _db.Dispose();
+            throw;
         }
-
-        Execute(Schema(), tx);
-        tx.Commit();
-        if (upgrade)
-        {
-            Log.Info("账本已升级，已添加手续费列");
-        }
-
-        using var c = _db.CreateCommand();
-        c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
-        if (c.ExecuteScalar() is "TEXT")
-        {
-            return;
-        }
-
-        _db.Dispose();
-        throw new Exception("账本是旧格式，请改名备份后重新启动：" + file);
     }
 
-    /// <summary>
-    /// 只升级当前时间格式的账本；更早的格式保持原样，由构造函数拒绝。
-    /// </summary>
-    private bool NeedsFeeColumn()
+    /// <summary>读取 SQLite 文件头中的应用自定义版本号。</summary>
+    private static long Version(SqliteCommand command)
     {
-        using var c = _db.CreateCommand();
-        c.CommandText = """
-                        SELECT EXISTS(SELECT 1 FROM pragma_table_info('trades') WHERE name='added_utc' AND type='TEXT')
-                            AND NOT EXISTS(SELECT 1 FROM pragma_table_info('trades') WHERE name='fee')
-                        """;
-        return (long)c.ExecuteScalar()! == 1;
+        command.CommandText = "PRAGMA user_version";
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>打开和恢复使用相同的格式要求，拒绝其他应用恰好同版本的数据库。</summary>
+    private static void CheckFormat(SqliteCommand command)
+    {
+        if (Version(command) == SchemaVersion)
+        {
+            command.CommandText = """
+                SELECT count(*) FROM pragma_table_info('trades')
+                WHERE name IN ('id','day','action','symbol','qty','price','cents','note','source','fee','insert_time','update_time')
+                """;
+            if ((long)command.ExecuteScalar()! == 12)
+            {
+                return;
+            }
+        }
+
+        throw new InvalidDataException("账本格式不兼容。请使用匹配版本的程序，或从完整的交易 CSV 重新导入。");
     }
 
     /// <summary>读取内嵌的建表和触发器脚本。</summary>
@@ -156,53 +152,15 @@ internal class Store : IDisposable
         try
         {
             using var db = Open(path, SqliteOpenMode.ReadOnly);
-            using var c = db.CreateCommand();
-            c.CommandText = """
-                            SELECT count(*) FROM pragma_table_info('trades') WHERE name IN
-                                ('id','day','action','symbol','qty','price','cents','note','source','added_utc')
-                            """;
-            if ((long)c.ExecuteScalar()! != 10)
-            {
-                throw new Exception("所选文件不是 JustSchwab 备份");
-            }
-
-            c.CommandText = "SELECT type FROM pragma_table_info('trades') WHERE name='added_utc'";
-            if (c.ExecuteScalar() is not "TEXT")
-            {
-                throw new Exception("所选备份是旧格式，当前版本无法恢复");
-            }
-
-            c.CommandText = "SELECT count(*) FROM trades";
-            return (int)(long)c.ExecuteScalar()!;
+            using var command = db.CreateCommand();
+            CheckFormat(command);
+            using var ledger = new LedgerContext(db);
+            return ledger.Trades.Count();
         }
         catch (SqliteException e)
         {
             throw new Exception("无法读取备份文件", e);
         }
-    }
-
-    /// <summary>检查备份是否包含手续费列。</summary>
-    private static bool HasFee(string path)
-    {
-        using var db = Open(path, SqliteOpenMode.ReadOnly);
-        using var c = db.CreateCommand();
-        c.CommandText = "SELECT count(*) FROM pragma_table_info('trades') WHERE name='fee'";
-        return (long)c.ExecuteScalar()! == 1;
-    }
-
-    /// <summary>
-    /// 判断现在的 SQLite 里面有没有某张表
-    /// </summary>
-    /// <param name="path"></param>
-    /// <param name="name"></param>
-    /// <returns></returns>
-    private static bool HasTable(string path, string name)
-    {
-        using var db = Open(path, SqliteOpenMode.ReadOnly);
-        using var c = db.CreateCommand();
-        c.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=$name";
-        c.Parameters.AddWithValue("$name", name);
-        return (long)c.ExecuteScalar()! == 1;
     }
 
     /// <summary>
@@ -237,8 +195,12 @@ internal class Store : IDisposable
             else
             {
                 // 手记价格的审计依赖 INSERT 触发器。
-                db.Database.ExecuteSql(
-                    $"INSERT OR REPLACE INTO closes(symbol,day,price,source) VALUES({symbol},{day},{value},{source})");
+                var now = UtcText(DateTimeOffset.UtcNow);
+                db.Database.ExecuteSql($"""
+                    INSERT OR REPLACE INTO closes(symbol,day,price,source,insert_time,update_time)
+                    VALUES({symbol},{day},{value},{source},
+                        coalesce((SELECT insert_time FROM closes WHERE symbol={symbol} AND day={day}),{now}),{now})
+                    """);
             }
 
             changes.Add($"历史价格已{(price == null ? "删除" : "保存")}：{symbol} {date}（{source}）");
@@ -268,7 +230,7 @@ internal class Store : IDisposable
     }
 
     /// <summary>
-    /// 同一次导入的交易共用一个 added_utc。手动记录和没有添加时间的旧记录不算导入。
+    /// 同一次导入的交易共用一个 insert_time。手动记录不算导入。
     /// </summary>
     public static List<Trade> LastImport(List<Trade> rows)
     {
@@ -316,12 +278,6 @@ internal class Store : IDisposable
     public string Restore(string path, List<Trade> current)
     {
         Inspect(path);
-        // 旧版备份没有手续费列。
-        var fee = HasFee(path) ? "fee" : "NULL";
-        // 没有历史价格表的旧备份，保留当前的历史价格。
-        var closes = HasTable(path, "closes")
-            ? "DELETE FROM main.closes; INSERT INTO main.closes SELECT symbol,day,price,source FROM src.closes;"
-            : "";
         var temp = Path.GetTempFileName();
         try
         {
@@ -333,18 +289,22 @@ internal class Store : IDisposable
                 using var tx = _db.BeginTransaction();
                 CheckCurrent(current, tx);
                 Record("从备份恢复", $"{Path.GetFullPath(path)}，原账本备份 {backup}", tx);
-                Execute($"""
-                         INSERT INTO audit(at,action,detail)
-                         SELECT at,action,detail FROM src.audit s WHERE NOT EXISTS(
-                             SELECT 1 FROM main.audit m WHERE m.at=s.at AND m.action=s.action AND m.detail=s.detail);
+                Execute("""
+                         INSERT INTO audit(insert_time,action,detail)
+                         SELECT insert_time,action,detail FROM src.audit s WHERE NOT EXISTS(
+                             SELECT 1 FROM main.audit m WHERE m.insert_time=s.insert_time AND m.action=s.action AND m.detail=s.detail);
                          DELETE FROM main.trades;
                          DELETE FROM main.quotes;
                          DELETE FROM main.categories;
-                         INSERT INTO main.trades(id,day,action,symbol,qty,price,cents,note,source,added_utc,fee)
-                             SELECT id,day,action,symbol,qty,price,cents,note,source,added_utc,{fee} FROM src.trades;
-                         INSERT INTO main.quotes SELECT symbol,price,updated FROM src.quotes;
-                         INSERT INTO main.categories SELECT symbol,kind FROM src.categories;
-                         {closes}
+                         INSERT INTO main.trades(id,day,action,symbol,qty,price,cents,note,source,insert_time,update_time,fee)
+                             SELECT id,day,action,symbol,qty,price,cents,note,source,insert_time,update_time,fee FROM src.trades;
+                         INSERT INTO main.quotes(symbol,price,quote_time,insert_time,update_time)
+                             SELECT symbol,price,quote_time,insert_time,update_time FROM src.quotes;
+                         INSERT INTO main.categories(symbol,kind,insert_time,update_time)
+                             SELECT symbol,kind,insert_time,update_time FROM src.categories;
+                         DELETE FROM main.closes;
+                         INSERT INTO main.closes(symbol,day,price,source,insert_time,update_time)
+                             SELECT symbol,day,price,source,insert_time,update_time FROM src.closes;
                          """, tx);
                 _ = new Book(Load(tx));
                 tx.Commit();
@@ -458,7 +418,11 @@ internal class Store : IDisposable
         else
         {
             // 与报价一样，INSERT 触发器只记录实际变化。
-            db.Database.ExecuteSql($"INSERT OR REPLACE INTO categories(symbol,kind) VALUES({symbol},{kind})");
+            var now = UtcText(DateTimeOffset.UtcNow);
+            db.Database.ExecuteSql($"""
+                INSERT OR REPLACE INTO categories(symbol,kind,insert_time,update_time)
+                VALUES({symbol},{kind},coalesce((SELECT insert_time FROM categories WHERE symbol={symbol}),{now}),{now})
+                """);
         }
 
         Log.Info($"类别已设置：{symbol} {kind}");
@@ -488,7 +452,7 @@ internal class Store : IDisposable
     public Dictionary<string, string> QuoteTimes()
     {
         using var db = new LedgerContext(_db);
-        return db.Quotes.ToDictionary(q => q.Symbol, q => q.Updated);
+        return db.Quotes.ToDictionary(q => q.Symbol, q => q.QuoteTime);
     }
 
     /// <summary>
@@ -508,18 +472,22 @@ internal class Store : IDisposable
             db.Trades.Where(t => t.Id == remove).ExecuteDelete();
         }
 
+        var added = DateTimeOffset.UtcNow;
+        var now = UtcText(added);
         foreach (var trade in fees ?? [])
         {
             var fee = trade.Fee!.Value;
             db.Trades.Where(t => t.Id == trade.Id && t.Fee == null)
-                .ExecuteUpdate(update => update.SetProperty(t => t.Fee, fee));
+                .ExecuteUpdate(update => update
+                    .SetProperty(t => t.Fee, fee)
+                    .SetProperty(t => EF.Property<string>(t, "update_time"), now));
         }
 
         // 同批交易共用时间。复制后再入库，避免生成的主键改动界面上的原记录。
-        var added = DateTimeOffset.UtcNow;
         foreach (var trade in additions)
         {
-            db.Trades.Add(trade with { Id = 0, Added = added });
+            var entry = db.Trades.Add(trade with { Id = 0, Added = added });
+            entry.Property<string>("update_time").CurrentValue = now;
         }
 
         db.SaveChanges();
@@ -533,9 +501,11 @@ internal class Store : IDisposable
                     throw new Exception("报价不能为负");
                 }
 
-                var updated = timestamps?[s] ?? UtcText(DateTimeOffset.UtcNow);
-                db.Database.ExecuteSql(
-                    $"INSERT OR REPLACE INTO quotes(symbol,price,updated) VALUES({s},{v},{updated})");
+                var quoteTime = timestamps?[s] ?? now;
+                db.Database.ExecuteSql($"""
+                    INSERT OR REPLACE INTO quotes(symbol,price,quote_time,insert_time,update_time)
+                    VALUES({s},{v},{quoteTime},coalesce((SELECT insert_time FROM quotes WHERE symbol={s}),{now}),{now})
+                    """);
             }
         }
 

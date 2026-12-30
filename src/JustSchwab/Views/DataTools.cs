@@ -24,6 +24,9 @@ internal partial class MainWindow
         menu.Items.Add(new Separator());
         Item("撤销上次导入…", UndoImport);
         Item("清空交易…", ClearTrades);
+        menu.Items.Add(new Separator());
+        Item(AppFolders.LedgerLabel, () => AppFolders.Open(this, Program.Root));
+        Item(AppFolders.LogsLabel, () => AppFolders.Open(this, AppFolders.Logs));
         button.Flyout = menu;
         return button;
 

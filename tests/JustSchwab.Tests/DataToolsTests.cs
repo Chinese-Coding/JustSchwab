@@ -106,7 +106,7 @@ public sealed class DataToolsTests : IDisposable
         using var db = new Store(At("a.sqlite"));
         var imported = Buy with { Source = "CSV" };
         db.Save([], [imported]);
-        Sql("a.sqlite", "UPDATE trades SET added_utc=strftime('%Y-%m-%d %H:%M:%fZ',added_utc,'-60 seconds')");
+        Sql("a.sqlite", "UPDATE trades SET insert_time=strftime('%Y-%m-%d %H:%M:%fZ',insert_time,'-60 seconds')");
         db.Save(db.Load(), [imported with { Symbol = "XYZ" }, imported with { Symbol = "DEF" }]);
         db.Save(db.Load(), [Buy]);
 
@@ -179,6 +179,30 @@ public sealed class DataToolsTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void FolderActionsAreAvailableWithAndWithoutALoadedLedger()
+    {
+        var path = At("ledger.sqlite");
+        using var store = new Store(path);
+        var main = new MainWindow(store, false);
+        main.Show();
+        var button = main.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "DataMenu");
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        var items = menu.Items.OfType<MenuItem>().Select(i => i.Header).ToList();
+        Assert.Contains(AppFolders.LedgerLabel, items);
+        Assert.Contains(AppFolders.LogsLabel, items);
+        main.Close();
+
+        var warning = AppFolders.IncompatibleLedger(path);
+        warning.Show();
+        var controls = warning.GetLogicalDescendants().ToList();
+        Assert.Contains(controls.OfType<SelectableTextBlock>(), text => text.Text == path);
+        var actions = controls.OfType<Button>().Select(b => b.Content).ToList();
+        Assert.Contains(AppFolders.LedgerLabel, actions);
+        Assert.Contains(AppFolders.LogsLabel, actions);
+        warning.Close();
+    }
+
+    [AvaloniaFact]
     public void ClearAndAuditDialogsOpen()
     {
         var store = new Store(":memory:");
@@ -206,5 +230,75 @@ public sealed class DataToolsTests : IDisposable
         undo.Close(false);
         Assert.Equal(2, store.Load().Count);
         window.Close();
+    }
+
+    [Fact]
+    public void SchemaSetsVersionAndNewerVersionsAreNeverOverwritten()
+    {
+        var path = At("version.sqlite");
+        using (var store = new Store(path))
+        {
+            store.Save([], [Buy]);
+        }
+
+        using var raw = new SqliteConnection($"Data Source={path};Pooling=False");
+        raw.Open();
+        using var command = raw.CreateCommand();
+        command.CommandText = "PRAGMA user_version";
+        Assert.Equal((long)Store.SchemaVersion, command.ExecuteScalar());
+        var future = Store.SchemaVersion + 1;
+        Sql("version.sqlite", $"PRAGMA user_version = {future}");
+        Assert.Throws<InvalidDataException>(() => new Store(path));
+        Assert.Throws<InvalidDataException>(() => Store.Inspect(path));
+        Assert.Equal((long)future, command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void IncompatibleLedgerCannotBeOpenedOrRestoredAndIsNotChanged()
+    {
+        using var current = new Store(At("current.sqlite"));
+        current.Save([], [Buy]);
+        var original = current.Load();
+        Sql("legacy.sqlite", "CREATE TABLE trades(id INTEGER PRIMARY KEY, added_utc TEXT)");
+        var path = At("legacy.sqlite");
+        var bytes = File.ReadAllBytes(path);
+        Assert.Throws<InvalidDataException>(() => new Store(path));
+        Assert.Throws<InvalidDataException>(() => current.Restore(path, original));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(original, current.Load());
+        Assert.False(Directory.Exists(At("backups")));
+    }
+
+    [Fact]
+    public void WritesPreserveInsertionTimeAndSeparateMarketTime()
+    {
+        using var db = new Store(At("times.sqlite"));
+        db.Save([], [Buy], prices: new() { ["ABC"] = 10 });
+        db.SetCategory("ABC", "基金");
+        db.SaveCloses([("ABC", Buy.Day, 10)], "手记");
+        const string old = "2020-01-01 00:00:00.000Z";
+        const string market = "2019-12-31 23:59:00.000Z";
+        string[] tables = ["trades", "quotes", "categories", "closes"];
+        using var raw = new SqliteConnection($"Data Source={At("times.sqlite")};Pooling=False");
+        raw.Open();
+        using var command = raw.CreateCommand();
+        foreach (var table in tables)
+        {
+            command.CommandText = $"SELECT insert_time = update_time FROM {table}";
+            Assert.Equal(1L, command.ExecuteScalar());
+            Sql("times.sqlite", $"UPDATE {table} SET insert_time='{old}', update_time='{old}'");
+        }
+
+        var current = db.Load();
+        db.Save(current, [], prices: new() { ["ABC"] = 20 }, timestamps: new() { ["ABC"] = market },
+            fees: [current.Single() with { Fee = 50 }]);
+        db.SetCategory("ABC", "股票");
+        db.SaveCloses([("ABC", Buy.Day, 20)], "手记");
+        Assert.Equal(market, db.QuoteTimes()["ABC"]);
+        foreach (var table in tables)
+        {
+            command.CommandText = $"SELECT insert_time = '{old}' AND update_time > '{old}' FROM {table}";
+            Assert.Equal(1L, command.ExecuteScalar());
+        }
     }
 }

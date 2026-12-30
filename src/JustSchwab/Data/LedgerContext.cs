@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace JustSchwab.Data;
 
 /// <summary>最新报价，更新时间保留原始 UTC 文本。</summary>
-internal record Quote(string Symbol, decimal Price, string Updated);
+internal record Quote(string Symbol, decimal Price, string QuoteTime);
 
 /// <summary>估值日收盘价。</summary>
 internal record ClosingPrice(string Symbol, DateOnly Day, decimal Price, string Source);
@@ -41,11 +41,13 @@ internal sealed class LedgerContext : DbContext
     {
         var trades = model.Entity<Trade>();
         trades.ToTable("trades");
-        trades.Property(t => t.Added).HasColumnName("added_utc").HasConversion(
+        trades.Property<string?>("update_time");
+        trades.Property(t => t.Added).HasColumnName("insert_time").HasConversion(
             time => Store.UtcText(time!.Value),
             text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture));
 
         model.Entity<Quote>().ToTable("quotes").HasKey(q => q.Symbol);
+        model.Entity<Quote>().Property(q => q.QuoteTime).HasColumnName("quote_time");
         model.Entity<ClosingPrice>().ToTable("closes").HasKey(c => new { c.Symbol, c.Day });
         model.Entity<Category>().ToTable("categories").HasKey(c => c.Symbol);
 
@@ -53,7 +55,7 @@ internal sealed class LedgerContext : DbContext
         audit.ToTable("audit");
         audit.Property<long>("id");
         audit.HasKey("id");
-        audit.Property(a => a.AtUtc).HasColumnName("at").HasConversion(
+        audit.Property(a => a.AtUtc).HasColumnName("insert_time").HasConversion(
             time => Store.UtcText(time),
             text => DateTime.Parse(text, CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal));
