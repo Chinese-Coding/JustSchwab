@@ -14,7 +14,7 @@ internal partial class MainWindow
     /// <summary>
     /// 通用弹窗。点确定时执行 apply；apply 抛异常则在弹窗内显示错误且不关闭。
     /// </summary>
-    private Task<bool> Dialog(string title, Control body, string ok, Action? apply = null, bool cancel = true)
+    private Task<bool> ShowDialogAsync(string title, Control body, string ok, Action? apply = null, bool cancel = true)
     {
         var win = new Window
         {
@@ -26,19 +26,19 @@ internal partial class MainWindow
         };
         Decorate(win);
         var box = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
-        var err = Label("");
+        var err = CreateLabel("");
         err.Foreground = Loss;
         err.TextWrapping = TextWrapping.Wrap;
         box.Children.Add(body);
         box.Children.Add(err);
-        var actions = Line();
+        var actions = CreateRowPanel();
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         if (cancel)
         {
-            actions.Children.Add(Click("取消", () => win.Close(false)));
+            actions.Children.Add(CreateButton("取消", () => win.Close(false)));
         }
 
-        actions.Children.Add(Click(ok, () =>
+        actions.Children.Add(CreateButton(ok, () =>
         {
             try
             {
@@ -47,7 +47,7 @@ internal partial class MainWindow
             }
             catch (Exception e)
             {
-                Log.Error("操作未完成：" + title, e);
+                Log.WriteError("操作未完成：" + title, e);
                 err.Text = e.Message;
             }
         }, true));
@@ -59,18 +59,18 @@ internal partial class MainWindow
     /// <summary>
     /// 只有“关闭”按钮的提示框。
     /// </summary>
-    private Task<bool> Message(string title, string text)
+    private Task<bool> ShowMessageAsync(string title, string text)
     {
-        return Dialog(title,
+        return ShowDialogAsync(title,
             new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "关闭", cancel: false);
     }
 
     /// <summary>
     /// 删除单笔交易。
     /// </summary>
-    private Task Delete(Trade t)
+    private Task DeleteTradeAsync(Trade t)
     {
-        return Dialog("确认删除", Label($"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}   {F(t.Cash)}"),
+        return ShowDialogAsync("确认删除", CreateLabel($"{t.TradeDate:yyyy-MM-dd}  {GetActionName(t.Action)}  {t.Symbol}   {FormatAmount(t.NetAmountInDollars)}"),
             "删除", () =>
             {
                 _db.Save(_rows, [], t.Id);
@@ -81,17 +81,17 @@ internal partial class MainWindow
     /// <summary>
     /// 手动录入某个证券的报价。
     /// </summary>
-    private Task Quote(string s)
+    private Task EditQuoteAsync(string s)
     {
-        var price = new TextBox { Text = _prices.TryGetValue(s, out var v) ? D(v) : "", Watermark = "美元" };
-        return Dialog(s + "  ·  报价", price, "保存", () =>
+        var price = new TextBox { Text = _prices.TryGetValue(s, out var v) ? FormatQuantity(v) : "", Watermark = "美元" };
+        return ShowDialogAsync(s + "  ·  报价", price, "保存", () =>
         {
             if (string.IsNullOrWhiteSpace(price.Text))
             {
                 throw new Exception("缺少报价");
             }
 
-            _db.Save(_rows, [], prices: new Dictionary<string, decimal> { { s, Trade.Number(price.Text) } });
+            _db.Save(_rows, [], prices: new Dictionary<string, decimal> { { s, Trade.ParseNumber(price.Text) } });
             Reload();
         });
     }
@@ -99,11 +99,11 @@ internal partial class MainWindow
     /// <summary>
     /// “记一笔”表单。options 是存入账本的嘉信操作名，labels 是对应的中文，两个数组顺序必须一致。
     /// </summary>
-    private Task Manual()
+    private Task EnterTradeAsync()
     {
         var form = new StackPanel { Spacing = 10 };
         var date = Input("交易日");
-        date.Text = Market.Today().ToString("yyyy-MM-dd");
+        date.Text = Market.GetCurrentMarketDate().ToString("yyyy-MM-dd");
         string[] options =
         [
             "Buy", "Sell", "Wire Received", "Wire Sent", "Cash Dividend", "Qualified Dividend", "NRA Tax Adj",
@@ -122,27 +122,27 @@ internal partial class MainWindow
         };
         Field("交易类型", action);
         var code = Input("证券或完整合约", "SCHD 或 SCHD 12/18/2026 33.00 P");
-        var qty = Input("数量 / 面值");
+        var quantity = Input("数量 / 面值");
         var price = Input("成交价", "国债按每百美元报价");
         var fee = Input("手续费", "可留空");
         var cash = Input("含费净额（正数）", "买卖留空自动计算");
         var note = Input("备注");
-        return Dialog("记一笔", form, "保存交易", () =>
+        return ShowDialogAsync("记一笔", form, "保存交易", () =>
         {
-            var t = Entry.Manual(new ManualInput(
-                date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", qty.Text ?? "", price.Text ?? "",
+            var t = Entry.CreateManualTrade(new ManualInput(
+                date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", quantity.Text ?? "", price.Text ?? "",
                 fee.Text ?? "", cash.Text ?? "", note.Text ?? ""));
             _db.Save(_rows, [t]);
             Reload();
-            Go(2);
+            NavigateTo(2);
         });
 
         void Field(string title, Control c)
         {
-            var name = Label(title);
+            var name = CreateLabel(title);
             name.Width = 134;
             c.Width = 340;
-            form.Children.Add(Line(name, c));
+            form.Children.Add(CreateRowPanel(name, c));
         }
 
         TextBox Input(string title, string hint = "")
@@ -156,7 +156,7 @@ internal partial class MainWindow
     /// <summary>
     /// 导入文件。quote=true 导入报价 CSV，否则导入交易。
     /// </summary>
-    private async Task Import(bool quote)
+    private async Task ImportAsync(bool quote)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             { Title = quote ? "持仓报价 CSV" : "嘉信交易 CSV / JSON" });
@@ -168,13 +168,13 @@ internal partial class MainWindow
         var path = files[0].TryGetLocalPath() ?? throw new Exception("请选择本地文件");
         if (quote)
         {
-            var prices = Entry.Quotes(path, _book);
+            var prices = Entry.ReadQuotesFromFile(path, _book);
             if (prices.Count == 0)
             {
                 throw new Exception("没有匹配的报价");
             }
 
-            await Dialog("持仓报价", Label($"更新 {prices.Count} 项，其余保留原报价"), "更新", () =>
+            await ShowDialogAsync("持仓报价", CreateLabel($"更新 {prices.Count} 项，其余保留原报价"), "更新", () =>
             {
                 _db.Save(_rows, [], prices: prices);
                 Reload();
@@ -183,20 +183,20 @@ internal partial class MainWindow
         }
 
         // 过滤掉账本里已有的交易，让用户勾选确认。
-        var incoming = Trade.Read(path);
-        var added = Trade.NewRows(_rows, incoming);
-        var fees = Trade.FeeUpdates(_rows, incoming);
+        var incoming = Trade.ReadTradesFromFile(path);
+        var added = Trade.FindNewTrades(_rows, incoming);
+        var fees = Trade.FindFeeUpdates(_rows, incoming);
         if (added.Count == 0 && fees.Count == 0)
         {
-            await Message("导入交易", $"读取 {incoming.Count} 笔，无新增交易");
+            await ShowMessageAsync("导入交易", $"读取 {incoming.Count} 笔，无新增交易");
             return;
         }
 
         var panel = new StackPanel { Spacing = 9 };
-        panel.Children.Add(Label($"待添加 {added.Count} 笔    已匹配 {incoming.Count - added.Count} 笔"));
+        panel.Children.Add(CreateLabel($"待添加 {added.Count} 笔    已匹配 {incoming.Count - added.Count} 笔"));
         if (fees.Count > 0)
         {
-            panel.Children.Add(Label($"将为 {fees.Count} 笔已有记录补填手续费"));
+            panel.Children.Add(CreateLabel($"将为 {fees.Count} 笔已有记录补填手续费"));
         }
 
         var list = new StackPanel();
@@ -211,7 +211,7 @@ internal partial class MainWindow
                 Content = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = $"{t.Day:yyyy-MM-dd}  {ActionName(t.Action)}  {t.Symbol}  {D(t.Qty)}   {F(t.Cash)}" +
+                    Text = $"{t.TradeDate:yyyy-MM-dd}  {GetActionName(t.Action)}  {t.Symbol}  {FormatQuantity(t.Quantity)}   {FormatAmount(t.NetAmountInDollars)}" +
                            (match ? "  · 核对手记" : "")
                 }
             };
@@ -220,7 +220,7 @@ internal partial class MainWindow
         }
 
         panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 400 });
-        await Dialog("确认导入", panel, "导入所选", () =>
+        await ShowDialogAsync("确认导入", panel, "导入所选", () =>
         {
             List<Trade> selected = [.. added.Where((_, i) => checks[i].IsChecked == true)];
             if (selected.Count == 0 && fees.Count == 0)
@@ -230,7 +230,7 @@ internal partial class MainWindow
 
             _db.Save(_rows, selected, fees: fees);
             Reload();
-            Go(2);
+            NavigateTo(2);
         });
     }
 }

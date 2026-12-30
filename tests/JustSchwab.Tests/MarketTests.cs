@@ -16,7 +16,7 @@ public class MarketTests
     public void TradingDayFollowsUsEasternDate(string instant, string day)
     {
         var at = DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture);
-        Assert.Equal(DateOnly.Parse(day, CultureInfo.InvariantCulture), Market.EasternDate(at));
+        Assert.Equal(DateOnly.Parse(day, CultureInfo.InvariantCulture), Market.GetEasternDate(at));
     }
 
     [Fact]
@@ -34,10 +34,10 @@ public class MarketTests
             return JsonSerializer.Serialize(new { chart = new { result = new[] { new { meta } } } });
         }
 
-        Assert.Equal(21.75m, Market.Parse(Response("USD", 1), "ABC").Price);
-        Assert.Throws<InvalidDataException>(() => Market.Parse(Response("USD", 1), "XYZ"));
-        Assert.Throws<InvalidDataException>(() => Market.Parse(Response("EUR", 1), "ABC"));
-        Assert.Throws<InvalidDataException>(() => Market.Parse(Response("USD", 6), "ABC"));
+        Assert.Equal(21.75m, Market.ParseQuote(Response("USD", 1), "ABC").Price);
+        Assert.Throws<InvalidDataException>(() => Market.ParseQuote(Response("USD", 1), "XYZ"));
+        Assert.Throws<InvalidDataException>(() => Market.ParseQuote(Response("EUR", 1), "ABC"));
+        Assert.Throws<InvalidDataException>(() => Market.ParseQuote(Response("USD", 6), "ABC"));
     }
 
     [Theory]
@@ -47,7 +47,7 @@ public class MarketTests
     [InlineData("912797AB1", null)]
     public void MassiveTickerCoversExpiredOptions(string code, string? expected)
     {
-        Assert.Equal(expected, Market.Ticker(new Position(code).Kind, code, true));
+        Assert.Equal(expected, Market.GetTickerSymbol(new Position(code).Kind, code, true));
     }
 
     [Fact]

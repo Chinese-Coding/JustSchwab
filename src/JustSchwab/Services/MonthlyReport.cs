@@ -57,22 +57,22 @@ internal static class MonthlyReport
         var result = new List<ReportRow>();
         // 第一个月之前账户是空的。
         var previous = new Opening(new Book([]), 0m, DateOnly.MinValue);
-        foreach (var year in Valuation.Months(rows, today).GroupBy(m => m.End.Year))
+        foreach (var year in Valuation.BuildMonthlyBooks(rows, today).GroupBy(m => m.End.Year))
         {
             var yearOpening = previous;
             var block = new List<ReportRow>();
             foreach (var month in year)
             {
-                var value = month.Value(priceAt(month));
+                var value = month.CalculateValue(priceAt(month));
                 var start = previous.End == DateOnly.MinValue ? month.End.AddMonths(-1) : previous.End;
-                List<Trade> trades = [.. rows.Where(t => t.Day > start && t.Day <= month.End)];
-                block.Add(Row(month, false, previous with { End = start }, value, trades, today));
+                List<Trade> trades = [.. rows.Where(t => t.TradeDate > start && t.TradeDate <= month.End)];
+                block.Add(CreateRow(month, false, previous with { End = start }, value, trades, today));
                 previous = new Opening(month.Book, value, month.End);
             }
 
             var yearStart = new DateOnly(year.Key - 1, 12, 31);
-            List<Trade> yearTrades = [.. rows.Where(t => t.Day.Year == year.Key)];
-            block.Add(Row(year.Last(), true, yearOpening with { End = yearStart }, previous.Value, yearTrades, today));
+            List<Trade> yearTrades = [.. rows.Where(t => t.TradeDate.Year == year.Key)];
+            block.Add(CreateRow(year.Last(), true, yearOpening with { End = yearStart }, previous.Value, yearTrades, today));
             block.Reverse();
             result.InsertRange(0, block);
         }
@@ -90,21 +90,21 @@ internal static class MonthlyReport
     /// <param name="trades">这段时间内的交易。</param>
     /// <param name="today">今天的日期。</param>
     /// <returns>汇总表里的一行。</returns>
-    private static ReportRow Row(
+    private static ReportRow CreateRow(
         MonthBook month, bool isYear, Opening opening, decimal? endValue, List<Trade> trades, DateOnly today
     )
     {
         var before = opening.Book;
         var after = month.Book;
         // 本月还没过完，收益率算到今天。
-        var end = month.Current ? today : month.End;
+        var end = month.IsCurrent ? today : month.End;
         var rate = opening.Value is { } startValue && endValue is { } value
-            ? Returns.Period(after.Transfers, startValue, value, opening.End, end)
+            ? Returns.CalculatePeriodReturn(after.Transfers, startValue, value, opening.End, end)
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
-        decimal? fees = trades.All(t => t.Fee == null) ? null : Trade.Dollars(trades.Sum(t => t.Fee ?? 0));
+        decimal? fees = trades.All(t => t.FeeInCents == null) ? null : Trade.ConvertCentsToDollars(trades.Sum(t => t.FeeInCents ?? 0));
         return new ReportRow(
-            month, isYear, after.Net - before.Net, after.Real - before.Real,
+            month, isYear, after.NetDeposits - before.NetDeposits, after.RealizedGain - before.RealizedGain,
             after.Income - before.Income, after.Cash, fees, endValue, rate
         );
     }

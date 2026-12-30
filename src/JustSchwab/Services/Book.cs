@@ -14,7 +14,7 @@ internal partial class Book
     /// </summary>
     public record Closing(Trade Trade, decimal Quantity, decimal Cost)
     {
-        public decimal Gain => Trade.Cash - Cost;
+        public decimal Gain => Trade.NetAmountInDollars - Cost;
     }
 
     // 平仓明细
@@ -28,38 +28,38 @@ internal partial class Book
     // 需要人工核对的问题
     public List<string> Issues = [];
     // 流水现金, 净入金, 已实现盈亏, 股息及其他
-    public decimal Cash, Net, Real, Income;
+    public decimal Cash, NetDeposits, RealizedGain, Income;
 
     /// <summary>
     /// 取仍有数量的持仓。
     /// </summary>
     /// <returns>持仓列表。</returns>
-    public List<Position> OpenPositions() => [.. Assets.Values.Where(p => p.Qty != 0)];
+    public List<Position> GetOpenPositions() => [.. Assets.Values.Where(position => position.Quantity != 0)];
 
     /// <summary>税前股息，包括以再投资形式发放的股息。</summary>
-    public static bool Dividend(string action) =>
+    public static bool IsDividend(string action) =>
         action is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div";
 
     /// <summary>
     /// 是否为股息的预扣税或境外税。
     /// </summary>
-    /// <param name="a">嘉信操作名。</param>
+    /// <param name="action">嘉信操作名。</param>
     /// <returns>是税款时为 true。</returns>
-    public static bool DividendTax(string a) =>
-        a is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
+    public static bool IsDividendTax(string action) =>
+        action is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
 
     /// <summary>判断嘉信操作是否表示期权到期。</summary>
-    public static bool Expiry(string a)
+    public static bool IsOptionExpiration(string action)
     {
-        return a is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
+        return action is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
     }
 
     /// <summary>
     /// 操作对持仓的影响：1 买入开多，-1 卖出开空，2 卖出平多，-2 买入平空，0 不影响持仓。
     /// </summary>
-    public static int Side(string a)
+    public static int GetPositionEffect(string action)
     {
-        return a switch
+        return action switch
         {
             "Buy" or "Reinvest Shares" or "Buy to Open" => 1,
             "Sell Short" or "Sell to Open" => -1,
@@ -76,100 +76,100 @@ internal partial class Book
     {
         // 内部转账成对出现，按（日期, 代码）累加数量，正常情况下应抵消为 0。
         var journals = new Dictionary<(DateOnly, string), decimal>();
-        foreach (var t in rows.OrderBy(t => t.Day))
+        foreach (var trade in rows.OrderBy(trade => trade.TradeDate))
         {
-            var a = t.Action;
-            var v = t.Cash;
-            var s = t.Symbol;
-            var q = Math.Abs(t.Qty);
+            var action = trade.Action;
+            var netAmount = trade.NetAmountInDollars;
+            var symbol = trade.Symbol;
+            var quantity = Math.Abs(trade.Quantity);
             // 所有流水都计入现金，之后再按类型归类。
-            Cash += v;
-            switch (a)
+            Cash += netAmount;
+            switch (action)
             {
                 case "Wire Received" or "Wire Sent" or "MoneyLink Transfer" or "MoneyLink Deposit"
                     or "MoneyLink Withdrawal" or "ACH Deposit" or "ACH Withdrawal":
-                    Net += v;
-                    Transfers.Add(t);
+                    NetDeposits += netAmount;
+                    Transfers.Add(trade);
                     continue;
                 case "Credit Interest" or "Bank Interest" or "Service Fee" or "Margin Interest" or "Promotional Award":
-                    Distributions.Add(t);
-                    Income += v;
+                    Distributions.Add(trade);
+                    Income += netAmount;
                     continue;
-                case "Journal" when s != "" && q != 0 && v == 0:
+                case "Journal" when symbol != "" && quantity != 0 && netAmount == 0:
                 {
-                    var k = (t.Day, s);
-                    journals[k] = journals.GetValueOrDefault(k) + t.Qty;
+                    var journalKey = (trade.TradeDate, symbol);
+                    journals[journalKey] = journals.GetValueOrDefault(journalKey) + trade.Quantity;
                     continue;
                 }
             }
 
-            var div = Dividend(a) || DividendTax(a)
-                      || a is "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest";
-            var side = Side(a);
-            var label = $"{t.Day:yyyy-MM-dd} {s} {a}";
+            var isDistribution = IsDividend(action) || IsDividendTax(action)
+                      || action is "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest";
+            var side = GetPositionEffect(action);
+            var label = $"{trade.TradeDate:yyyy-MM-dd} {symbol} {action}";
             // 不认识的操作只影响现金，并记一条提示。
-            if (!div && side == 0 && !Expiry(a))
+            if (!isDistribution && side == 0 && !IsOptionExpiration(action))
             {
                 Issues.Add(label + " 仅计现金");
                 continue;
             }
 
-            if (s == "")
+            if (symbol == "")
             {
                 throw new FormatException(label + " 缺少证券代码");
             }
 
-            if (!Assets.TryGetValue(s, out var p))
+            if (!Assets.TryGetValue(symbol, out var position))
             {
-                Assets[s] = p = new Position(s);
+                Assets[symbol] = position = new Position(symbol);
             }
 
             // 带开平仓字样的一定是期权。
-            if (a.EndsWith(" to Open") || a.EndsWith(" to Close"))
+            if (action.EndsWith(" to Open") || action.EndsWith(" to Close"))
             {
-                p.Kind = "期权";
+                position.Kind = "期权";
             }
 
             // 根据嘉信备注里的关键词判断基金还是股票；基金关键词优先。
-            if (t.Source != "手记" && p.Kind is "未分类" or "股票")
+            if (trade.Source != "手记" && position.Kind is "未分类" or "股票")
             {
-                if (FundNoteRegex().IsMatch(t.Note))
+                if (GetFundNoteRegex().IsMatch(trade.Note))
                 {
-                    p.Kind = "基金";
+                    position.Kind = "基金";
                 }
-                else if (StockNoteRegex().IsMatch(t.Note))
+                else if (GetStockNoteRegex().IsMatch(trade.Note))
                 {
-                    p.Kind = "股票";
+                    position.Kind = "股票";
                 }
             }
 
             // 股息类只记收入，不改变持仓。
-            if (div)
+            if (isDistribution)
             {
-                Distributions.Add(t);
-                p.Income += v;
-                Income += v;
+                Distributions.Add(trade);
+                position.Income += netAmount;
+                Income += netAmount;
                 continue;
             }
 
-            p.Last = t.Day;
-            p.Expired = Expiry(a);
+            position.LastTradeDate = trade.TradeDate;
+            position.IsExpired = IsOptionExpiration(action);
             // 到期流水没有方向，按当前持仓推断；没写数量时视为全部到期。
-            if (p.Expired)
+            if (position.IsExpired)
             {
-                if (p.Kind != "期权")
+                if (position.Kind != "期权")
                 {
                     throw new FormatException(label + " 无法识别期权");
                 }
 
-                side = 2 * Math.Sign(p.Qty);
-                if (q == 0)
+                side = 2 * Math.Sign(position.Quantity);
+                if (quantity == 0)
                 {
-                    q = Math.Abs(p.Qty);
+                    quantity = Math.Abs(position.Quantity);
                 }
             }
 
-            if (q == 0 || side == 0)
+            if (quantity == 0 || side == 0)
             {
                 throw new FormatException(label + " 数量无效");
             }
@@ -178,28 +178,28 @@ internal partial class Book
             // 已有反向持仓或净额正负不对时报错。
             if (Math.Abs(side) == 1)
             {
-                if (p.Qty * side < 0 || v * side > 0)
+                if (position.Quantity * side < 0 || netAmount * side > 0)
                 {
                     throw new FormatException(label + " 开仓方向异常");
                 }
 
-                p.Qty += q * side;
-                p.Basis -= v;
+                position.Quantity += quantity * side;
+                position.Basis -= netAmount;
             }
             else
             {
-                if (p.Qty * Math.Sign(side) < q || v * side < 0)
+                if (position.Quantity * Math.Sign(side) < quantity || netAmount * side < 0)
                 {
                     throw new FormatException(label + " 平仓异常，请检查缺失或重复的交易");
                 }
 
                 // 平仓：按平均成本分摊；全部平掉时直接取剩余成本，避免除法留下尾差。
-                var cost = q == Math.Abs(p.Qty) ? p.Basis : p.Basis * q / Math.Abs(p.Qty);
-                Closings.Add(new Closing(t, q, cost));
-                p.Real += v - cost;
-                Real += v - cost;
-                p.Basis -= cost;
-                p.Qty -= Math.Sign(side) * q;
+                var cost = quantity == Math.Abs(position.Quantity) ? position.Basis : position.Basis * quantity / Math.Abs(position.Quantity);
+                Closings.Add(new Closing(trade, quantity, cost));
+                position.RealizedGain += netAmount - cost;
+                RealizedGain += netAmount - cost;
+                position.Basis -= cost;
+                position.Quantity -= Math.Sign(side) * quantity;
             }
         }
 
@@ -209,22 +209,22 @@ internal partial class Book
         }
 
         // 过了到期日却还有持仓的期权，提示用户核对。
-        foreach (var p in Assets.Values.Where(p => p.Qty != 0 && p.Kind == "期权"))
+        foreach (var position in Assets.Values.Where(position => position.Quantity != 0 && position.Kind == "期权"))
         {
-            var parts = p.Code.Split(' ');
+            var parts = position.Symbol.Split(' ');
             if (parts.Length >= 2 && DateOnly.TryParseExact(parts[1], "M/d/yyyy", out var exp) &&
-                exp < (asOf ?? Market.Today()))
+                exp < (asOf ?? Market.GetCurrentMarketDate()))
             {
-                Issues.Add(p.Code + " 到期待核对");
+                Issues.Add(position.Symbol + " 到期待核对");
             }
         }
     }
 
     /// <summary>根据证券描述识别基金。</summary>
     [GeneratedRegex(@"\b(ETF|FUND|FUNDS|EXCHANGE TRADED FUND)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex FundNoteRegex();
+    private static partial Regex GetFundNoteRegex();
 
     /// <summary>根据发行人描述识别股票。</summary>
     [GeneratedRegex(@"\b(CORP|CLASS [A-Z]|INC|PBC|COMMON STOCK|PLC|LTD)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex StockNoteRegex();
+    private static partial Regex GetStockNoteRegex();
 }

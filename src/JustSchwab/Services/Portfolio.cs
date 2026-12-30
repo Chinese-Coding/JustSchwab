@@ -15,7 +15,7 @@ internal record HoldingRow(Position Position, decimal? Price, decimal? Value, de
     public decimal AveragePrice => Position.Basis / Position.Units;
 
     /// <summary>扣除该证券已实现交易盈亏后的回本价。</summary>
-    public decimal BreakEvenPrice => (Position.Basis - Position.Real) / Position.Units;
+    public decimal BreakEvenPrice => (Position.Basis - Position.RealizedGain) / Position.Units;
 
     /// <summary>浮动盈亏。</summary>
     public decimal? Floating => Value - Position.Basis;
@@ -36,21 +36,21 @@ internal record AccountSummary(decimal? Value, decimal? Profit, double? Annualiz
 internal static class Portfolio
 {
     /// <summary>汇总当前账户，累计盈亏扣除净入金。</summary>
-    public static AccountSummary Summary(Book book, IReadOnlyDictionary<string, decimal> prices, DateOnly today)
+    public static AccountSummary BuildSummary(Book book, IReadOnlyDictionary<string, decimal> prices, DateOnly today)
     {
-        var missing = book.OpenPositions().Count(p => !prices.ContainsKey(p.Code));
-        var total = Valuation.AccountValue(book, Valuation.PriceFrom(prices));
-        var rate = total is { } value ? Returns.Annualized(book.Transfers, value, today) : null;
-        return new AccountSummary(total, total - book.Net, rate, missing);
+        var missing = book.GetOpenPositions().Count(p => !prices.ContainsKey(p.Symbol));
+        var total = Valuation.CalculateAccountValue(book, Valuation.CreatePriceLookup(prices));
+        var rate = total is { } value ? Returns.CalculateAnnualizedReturn(book.Transfers, value, today) : null;
+        return new AccountSummary(total, total - book.NetDeposits, rate, missing);
     }
 
     /// <summary>按剩余成本绝对值和最近交易日倒序列出清仓证券，同值保留账本顺序。</summary>
-    public static IEnumerable<Position> Closed(Book book)
+    public static IEnumerable<Position> GetClosedPositions(Book book)
     {
-        var closed = book.Assets.Values.Where(position => position.Qty == 0).ToList();
+        var closed = book.Assets.Values.Where(position => position.Quantity == 0).ToList();
 
         var byCost = closed.OrderByDescending(p => Math.Abs(p.Basis));
-        return byCost.ThenByDescending(p => p.Last);
+        return byCost.ThenByDescending(p => p.LastTradeDate);
     }
 
     /// <summary>
@@ -60,15 +60,15 @@ internal static class Portfolio
     /// <param name="book">账本。</param>
     /// <param name="prices">代码到当前报价。</param>
     /// <returns>每个持仓一行。</returns>
-    public static List<HoldingRow> Holdings(Book book, IReadOnlyDictionary<string, decimal> prices)
+    public static List<HoldingRow> GetHoldings(Book book, IReadOnlyDictionary<string, decimal> prices)
     {
-        var priceFor = Valuation.PriceFrom(prices);
+        var priceFor = Valuation.CreatePriceLookup(prices);
         var priced = new List<HoldingRow>();
         var longValue = 0m;
-        foreach (var position in book.OpenPositions())
+        foreach (var position in book.GetOpenPositions())
         {
-            var price = priceFor(position.Code);
-            var value = position.MarketValue(price);
+            var price = priceFor(position.Symbol);
+            var value = position.CalculateMarketValue(price);
             priced.Add(new HoldingRow(position, price, value, null));
             if (value > 0)
             {

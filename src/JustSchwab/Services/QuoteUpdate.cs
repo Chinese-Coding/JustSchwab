@@ -29,10 +29,10 @@ internal static class QuoteUpdate
     /// </summary>
     /// <param name="holdings">要查询的持仓。</param>
     /// <returns>可写入的报价和未更新的持仓。</returns>
-    public static async Task<QuoteBatch> FetchAll(IReadOnlyList<Position> holdings)
+    public static async Task<QuoteBatch> FetchAllAsync(IReadOnlyList<Position> holdings)
     {
         using var limit = new SemaphoreSlim(MaxParallel);
-        var requests = holdings.Select(position => FetchOne(position, limit));
+        var requests = holdings.Select(position => FetchOneAsync(position, limit));
         var results = await Task.WhenAll(requests);
         return Collect(results);
     }
@@ -63,25 +63,25 @@ internal static class QuoteUpdate
     /// <param name="position">持仓。</param>
     /// <param name="limit">控制并发数。</param>
     /// <returns>查询结果。</returns>
-    private static async Task<QuoteResult> FetchOne(Position position, SemaphoreSlim limit)
+    private static async Task<QuoteResult> FetchOneAsync(Position position, SemaphoreSlim limit)
     {
         await limit.WaitAsync();
         try
         {
-            var ticker = Market.Ticker(position.Kind, position.Code);
+            var ticker = Market.GetTickerSymbol(position.Kind, position.Symbol);
             if (ticker == null)
             {
-                return new QuoteResult(position.Code, 0m, "", "需手填或导入");
+                return new QuoteResult(position.Symbol, 0m, "", "需手填或导入");
             }
 
-            var quote = await Market.Fetch(ticker);
-            Log.Info("Yahoo 报价查询成功：" + position.Code);
-            return new QuoteResult(position.Code, quote.Price, Store.UtcText(quote.Time), "");
+            var quote = await Market.FetchQuoteAsync(ticker);
+            Log.WriteInformation("Yahoo 报价查询成功：" + position.Symbol);
+            return new QuoteResult(position.Symbol, quote.Price, Store.FormatUtcTime(quote.Time), "");
         }
         catch (Exception e)
         {
-            Log.Error("报价查询失败：" + position.Code, e);
-            return new QuoteResult(position.Code, 0m, "", e.Message);
+            Log.WriteError("报价查询失败：" + position.Symbol, e);
+            return new QuoteResult(position.Symbol, 0m, "", e.Message);
         }
         finally
         {

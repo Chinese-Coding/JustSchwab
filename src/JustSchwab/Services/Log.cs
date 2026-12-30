@@ -42,7 +42,7 @@ internal static class Log
     }
 
     /// <summary>记录操作结果。</summary>
-    public static void Info(string message)
+    public static void WriteInformation(string message)
     {
         _logger?.Information("{Text:l}", message);
     }
@@ -51,20 +51,20 @@ internal static class Log
     /// 记录警告：操作能继续，但有一部分没做成。
     /// </summary>
     /// <param name="message">日志内容。</param>
-    public static void Warn(string message)
+    public static void WriteWarning(string message)
     {
         _logger?.Warning("{Text:l}", message);
     }
 
     /// <summary>记录异常及其发生的操作。</summary>
-    public static void Error(string message, Exception e)
+    public static void WriteError(string message, Exception e)
     {
         // 解析器和 HTTP 库的异常消息可能回显原始输入或请求头。
-        _logger?.Error("{Text:l} ({Reason:l})\n{Stack:l}", message, Reason(e), e.StackTrace);
+        _logger?.Error("{Text:l} ({Reason:l})\n{Stack:l}", message, GetErrorReason(e), e.StackTrace);
     }
 
     /// <summary>用异常类型和状态码说明失败原因，原始消息留给本地界面。</summary>
-    internal static string Reason(Exception error)
+    internal static string GetErrorReason(Exception error)
     {
         return error switch
         {
@@ -72,7 +72,7 @@ internal static class Log
             HttpRequestException http => $"HTTP {http.HttpRequestError}",
             Microsoft.Data.Sqlite.SqliteException sql => $"SQLite {sql.SqliteExtendedErrorCode}",
             OperationCanceledException => "操作取消或超时",
-            { InnerException: { } cause } => error.GetType().Name + " / " + Reason(cause),
+            { InnerException: { } cause } => error.GetType().Name + " / " + GetErrorReason(cause),
             _ => error.GetType().Name
         };
     }

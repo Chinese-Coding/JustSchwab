@@ -23,15 +23,15 @@ internal partial class MainWindow
             _categories.Remove(kind);
         }
 
-        FirstPage();
+        GoToFirstPage();
     }
 
     /// <summary>
     /// 生成类别筛选按钮。持仓页只统计未清仓的，清仓页只统计已清仓的。
     /// </summary>
-    private void CategoryChips()
+    private void BuildCategoryChips()
     {
-        List<Position> assets = [.. _book.Assets.Values.Where(p => (p.Qty != 0) == (_page == 0))];
+        List<Position> assets = [.. _book.Assets.Values.Where(p => (p.Quantity != 0) == (_page == 0))];
         foreach (var kind in new[] { "全部", "股票", "基金", "美国国债", "期权", "未分类" })
         {
             var count = kind == "全部" ? assets.Count : assets.Count(p => p.Kind == kind);
@@ -41,7 +41,7 @@ internal partial class MainWindow
                 continue;
             }
 
-            var chip = Click($"{(active ? "✓ " : "")}{kind}  {count}", () => ToggleCategory(kind));
+            var chip = CreateButton($"{(active ? "✓ " : "")}{kind}  {count}", () => ToggleCategory(kind));
             chip.Background = active ? Tint : Surface;
             chip.Foreground = active ? Link : Muted;
             chip.CornerRadius = new CornerRadius(18);
@@ -55,20 +55,20 @@ internal partial class MainWindow
     /// <summary>
     /// 表格里的证券名称：点击看流水；股票/基金旁边附带修改类别的菜单。
     /// </summary>
-    private Control AssetLink(Position p)
+    private Control CreateAssetLink(Position p)
     {
-        var link = Click(p.Code, () => OpenLedger(p.Code));
+        var link = CreateButton(p.Symbol, () => OpenLedger(p.Symbol));
         link.Foreground = Link;
         link.Background = Brushes.Transparent;
         link.FontWeight = FontWeight.SemiBold;
         link.Padding = new Thickness(0, 5);
-        ToolTip.SetTip(link, "查看 " + p.Code + " 的交易流水");
+        ToolTip.SetTip(link, "查看 " + p.Symbol + " 的交易流水");
         if (p.Kind is "美国国债" or "期权")
         {
             return link;
         }
 
-        var kind = Click(p.Kind + " ▾", () =>
+        var kind = CreateButton(p.Kind + " ▾", () =>
         {
         });
         kind.FontSize = 12;
@@ -83,19 +83,19 @@ internal partial class MainWindow
             {
                 try
                 {
-                    _db.SetCategory(p.Code, choice);
+                    _db.SetCategory(p.Symbol, choice);
                     Reload();
                 }
                 catch (Exception ex)
                 {
-                    Services.Log.Error("无法保存分类：" + p.Code, ex);
-                    await Message("无法保存分类", ex.Message);
+                    Services.Log.WriteError("无法保存分类：" + p.Symbol, ex);
+                    await ShowMessageAsync("无法保存分类", ex.Message);
                 }
             };
             menu.Items.Add(item);
         }
 
         kind.Flyout = menu;
-        return Line(link, kind);
+        return CreateRowPanel(link, kind);
     }
 }

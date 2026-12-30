@@ -8,10 +8,10 @@ public class ServicesTests
 {
     private static readonly DateOnly Day = new(2026, 1, 5);
 
-    private static ManualInput Input(string action, string code = "SCHD", string qty = "10", string price = "20",
+    private static ManualInput Input(string action, string code = "SCHD", string quantity = "10", string price = "20",
         string fee = "1", string cash = "")
     {
-        return new ManualInput("2026-01-05", action, code, qty, price, fee, cash, "");
+        return new ManualInput("2026-01-05", action, code, quantity, price, fee, cash, "");
     }
 
     [Theory]
@@ -19,22 +19,22 @@ public class ServicesTests
     [InlineData("Sell", 19900)]
     public void ManualTradeComputesCashIncludingFee(string action, long cents)
     {
-        var trade = Entry.Manual(Input(action));
+        var trade = Entry.CreateManualTrade(Input(action));
 
-        Assert.Equal(cents, trade.Cents);
-        Assert.Equal(100, trade.Fee);
+        Assert.Equal(cents, trade.NetAmountInCents);
+        Assert.Equal(100, trade.FeeInCents);
     }
 
     [Fact]
     public void ManualOptionActionRequiresFullContract()
     {
-        Assert.Throws<Exception>(() => Entry.Manual(Input("Sell to Open")));
+        Assert.Throws<Exception>(() => Entry.CreateManualTrade(Input("Sell to Open")));
     }
 
     [Fact]
     public void InvalidNumberMessageDoesNotEchoTheInput()
     {
-        var error = Assert.Throws<FormatException>(() => Trade.Number("12x34"));
+        var error = Assert.Throws<FormatException>(() => Trade.ParseNumber("12x34"));
 
         Assert.DoesNotContain("12x34", error.Message);
     }
@@ -63,8 +63,8 @@ public class ServicesTests
             new Trade(Day, "Buy", "CCC", 1, 10, -1000, "", "CSV")
         ]);
 
-        var rows = Portfolio.Holdings(book, new Dictionary<string, decimal> { ["AAA"] = 10, ["BBB"] = 10 })
-            .ToDictionary(r => r.Position.Code);
+        var rows = Portfolio.GetHoldings(book, new Dictionary<string, decimal> { ["AAA"] = 10, ["BBB"] = 10 })
+            .ToDictionary(r => r.Position.Symbol);
 
         Assert.Equal(.25m, rows["AAA"].Share);
         Assert.Equal(.75m, rows["BBB"].Share);

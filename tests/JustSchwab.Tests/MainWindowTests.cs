@@ -38,9 +38,9 @@ public class MainWindowTests
     {
         var rows = new List<Trade>();
 
-        void Add(int month, string action, string symbol, decimal qty, long cents, string note = "")
+        void Add(int month, string action, string symbol, decimal quantity, long cents, string note = "")
         {
-            rows.Add(new Trade(new DateOnly(2026, month, 5), action, symbol, qty, 0, cents, note, "CSV"));
+            rows.Add(new Trade(new DateOnly(2026, month, 5), action, symbol, quantity, 0, cents, note, "CSV"));
         }
 
         Add(1, "Buy", "ABC", 1, -1000, "ABC CORP");

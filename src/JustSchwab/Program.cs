@@ -12,13 +12,13 @@ namespace JustSchwab;
 /// </summary>
 internal class Program : Application
 {
-    public static readonly string Root = DataDirectory();
+    public static readonly string Root = GetDataDirectory();
 
     /// <summary>
     /// 账本所在目录。非 Windows 下从程序位置向上找 JustSchwab.slnx，找到就用解决方案里的 data/，
     /// 这样开发版和发布版共用一份账本；否则用系统的本地应用数据目录。
     /// </summary>
-    private static string DataDirectory()
+    private static string GetDataDirectory()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -43,9 +43,9 @@ internal class Program : Application
         Directory.CreateDirectory(Root);
         Log.Start(Root);
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            Log.Error("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
-        TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("后台任务异常", e.Exception);
-        Log.Info("启动 " + typeof(Program).Assembly.GetName().Version);
+            Log.WriteError("未处理的异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject.ToString()));
+        TaskScheduler.UnobservedTaskException += (_, e) => Log.WriteError("后台任务异常", e.Exception);
+        Log.WriteInformation("启动 " + typeof(Program).Assembly.GetName().Version);
         // 还没有账本，且数据目录里恰好有一个嘉信导出的 CSV 时，直接导入它。
         // new Book(rows) 只用来校验：流水自相矛盾时会抛异常，避免写入坏数据。
         if (!OperatingSystem.IsWindows() && !File.Exists(FileName))
@@ -53,11 +53,11 @@ internal class Program : Application
             var files = Directory.GetFiles(Root, "*_Transactions_*.csv");
             if (files.Length == 1)
             {
-                var rows = Trade.Read(files[0]);
+                var rows = Trade.ReadTradesFromFile(files[0]);
                 _ = new Book(rows);
                 using var db = new Store(FileName);
                 db.Save([], rows);
-                Log.Info($"自动导入成功：{rows.Count} 笔");
+                Log.WriteInformation($"自动导入成功：{rows.Count} 笔");
             }
         }
 
@@ -70,11 +70,11 @@ internal class Program : Application
         try
         {
             AppBuilder.Configure<Program>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
-            Log.Info("退出");
+            Log.WriteInformation("退出");
         }
         catch (Exception e)
         {
-            Log.Error("程序异常退出", e);
+            Log.WriteError("程序异常退出", e);
             throw;
         }
         finally
@@ -86,8 +86,8 @@ internal class Program : Application
     /// <summary>加载应用主题与样式。</summary>
     public override void Initialize()
     {
-        Styles.Add(MainWindow.AppTheme());
-        RequestedThemeVariant = MainWindow.StartupTheme();
+        Styles.Add(MainWindow.CreateAppTheme());
+        RequestedThemeVariant = MainWindow.GetStartupTheme();
     }
 
     /// <summary>在桌面生命周期中创建主窗口。</summary>
@@ -101,8 +101,8 @@ internal class Program : Application
             }
             catch (InvalidDataException e)
             {
-                Log.Error("账本格式不兼容", e);
-                life.MainWindow = AppFolders.IncompatibleLedger(FileName);
+                Log.WriteError("账本格式不兼容", e);
+                life.MainWindow = AppFolders.CreateIncompatibleLedgerWindow(FileName);
             }
         }
 

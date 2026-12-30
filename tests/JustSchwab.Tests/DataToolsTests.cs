@@ -40,7 +40,7 @@ public sealed class DataToolsTests : IDisposable
         using var db = new Store(At("a.sqlite"));
         db.Save([], [Buy]);
         Sql("a.sqlite", "UPDATE trades SET cents=-900");
-        var change = db.Audit().First();
+        var change = db.GetAuditEntries().First();
         Assert.Equal("修改交易", change.Action);
         Assert.Contains("-10.00", change.Detail);
         Assert.Contains("-9.00", change.Detail);
@@ -54,9 +54,9 @@ public sealed class DataToolsTests : IDisposable
         using var db = new Store(":memory:");
         db.Save([], [], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
         db.Save([], [], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
-        Assert.Single(db.Audit());
+        Assert.Single(db.GetAuditEntries());
         db.Save([], [], prices: new Dictionary<string, decimal> { ["ABC"] = 2 });
-        Assert.Contains("原值", db.Audit().First().Detail);
+        Assert.Contains("原值", db.GetAuditEntries().First().Detail);
     }
 
     [Fact]
@@ -70,11 +70,11 @@ public sealed class DataToolsTests : IDisposable
         var backup = db.Clear(before);
 
         Assert.Empty(db.Load());
-        Assert.Equal(12m, db.Prices()["ABC"]);
+        Assert.Equal(12m, db.GetLatestPrices()["ABC"]);
         Assert.Equal(1, Store.Inspect(backup));
         db.Restore(backup, []);
         Assert.Equal(before, db.Load());
-        var actions = db.Audit().Select(e => e.Action).ToList();
+        var actions = db.GetAuditEntries().Select(e => e.Action).ToList();
         Assert.Contains("清空交易", actions);
         Assert.Contains("从备份恢复", actions);
         Assert.Contains("删除交易", actions);
@@ -93,8 +93,8 @@ public sealed class DataToolsTests : IDisposable
         target.Restore(At("export.sqlite"), target.Load());
 
         Assert.Equal(source.Load(), target.Load());
-        Assert.Single(target.Audit(), e => e.Action == "设置分类" && !e.Detail.Contains("原值") &&
-                                           e.InsertTime == source.Audit().Single(s => s.Action == "设置分类").InsertTime);
+        Assert.Single(target.GetAuditEntries(), e => e.Action == "设置分类" && !e.Detail.Contains("原值") &&
+                                           e.InsertTime == source.GetAuditEntries().Single(s => s.Action == "设置分类").InsertTime);
         var book = new Book(target.Load());
         target.ApplyCategories(book);
         Assert.Equal("基金", book.Assets["ABC"].Kind);
@@ -114,7 +114,7 @@ public sealed class DataToolsTests : IDisposable
 
         Assert.Equal(["ABC", "ABC"], db.Load().Select(t => t.Symbol));
         Assert.Equal(4, Store.Inspect(backup));
-        Assert.Contains(db.Audit(), e => e.Action == "撤销导入");
+        Assert.Contains(db.GetAuditEntries(), e => e.Action == "撤销导入");
         db.UndoImport(db.Load());
         Assert.Equal("手记", Assert.Single(db.Load()).Source);
         Assert.Throws<Exception>(() => db.UndoImport(db.Load()));
@@ -125,7 +125,7 @@ public sealed class DataToolsTests : IDisposable
     {
         using var db = new Store(At("a.sqlite"));
         db.Save([], [Buy with { Source = "CSV" }]);
-        db.Save(db.Load(), [Buy with { Action = "Sell", Cents = 1000 }]);
+        db.Save(db.Load(), [Buy with { Action = "Sell", NetAmountInCents = 1000 }]);
         var before = db.Load();
 
         var error = Assert.Throws<Exception>(() => db.UndoImport(before));
@@ -192,7 +192,7 @@ public sealed class DataToolsTests : IDisposable
         Assert.Contains(AppFolders.LogsLabel, items);
         main.Close();
 
-        var warning = AppFolders.IncompatibleLedger(path);
+        var warning = AppFolders.CreateIncompatibleLedgerWindow(path);
         warning.Show();
         var controls = warning.GetLogicalDescendants().ToList();
         Assert.Contains(controls.OfType<SelectableTextBlock>(), text => text.Text == path);
@@ -210,13 +210,13 @@ public sealed class DataToolsTests : IDisposable
         var window = new MainWindow(store, false);
         window.Show();
 
-        _ = window.ClearTrades();
+        _ = window.ClearTradesAsync();
         var confirm = Assert.Single(window.OwnedWindows);
         Assert.Equal("确认清空", confirm.Title);
         confirm.Close(false);
         Assert.Single(store.Load());
 
-        _ = window.ShowAudit();
+        _ = window.ShowAuditAsync();
         var audit = Assert.Single(window.OwnedWindows);
         Assert.Contains(audit.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text!.Contains("新增交易"));
         audit.Close(false);
@@ -224,7 +224,7 @@ public sealed class DataToolsTests : IDisposable
         store.Save(store.Load(), [Buy with { Source = "CSV" }]);
         var reopened = new MainWindow(store, false);
         reopened.Show();
-        _ = reopened.UndoImport();
+        _ = reopened.UndoImportAsync();
         var undo = Assert.Single(reopened.OwnedWindows);
         Assert.Equal("确认撤销导入", undo.Title);
         undo.Close(false);
@@ -275,7 +275,7 @@ public sealed class DataToolsTests : IDisposable
         using var db = new Store(At("times.sqlite"));
         db.Save([], [Buy], prices: new() { ["ABC"] = 10 });
         db.SetCategory("ABC", "基金");
-        db.SaveCloses([("ABC", Buy.Day, 10)], "手记");
+        db.SaveCloses([("ABC", Buy.TradeDate, 10)], "手记");
         const string old = "2020-01-01 00:00:00.000Z";
         const string market = "2019-12-31 23:59:00.000Z";
         string[] tables = ["trades", "quotes", "categories", "closes"];
@@ -291,10 +291,10 @@ public sealed class DataToolsTests : IDisposable
 
         var current = db.Load();
         db.Save(current, [], prices: new() { ["ABC"] = 20 }, timestamps: new() { ["ABC"] = market },
-            fees: [current.Single() with { Fee = 50 }]);
+            fees: [current.Single() with { FeeInCents = 50 }]);
         db.SetCategory("ABC", "股票");
-        db.SaveCloses([("ABC", Buy.Day, 20)], "手记");
-        Assert.Equal(market, db.QuoteTimes()["ABC"]);
+        db.SaveCloses([("ABC", Buy.TradeDate, 20)], "手记");
+        Assert.Equal(market, db.GetQuoteTimes()["ABC"]);
         foreach (var table in tables)
         {
             command.CommandText = $"SELECT insert_time = '{old}' AND update_time > '{old}' FROM {table}";

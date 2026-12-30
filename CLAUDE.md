@@ -8,7 +8,23 @@
 ### 分层
 
 - `Services/` 负责计算和业务流程，返回数据对象，不引用 Avalonia 控件。`Views/` 只负责显示和响应点击。
-- 同一个业务公式只保留一份，例如账户估值用 `Valuation.AccountValue`。
+- 同一个业务公式只保留一份，例如账户估值用 `Valuation.CalculateAccountValue`。
+
+### C# 命名
+
+#### 微软官方建议
+
+优先遵循微软的 [.NET 命名指南](https://learn.microsoft.com/zh-cn/dotnet/standard/design-guidelines/naming-guidelines)、[类型成员命名指南](https://learn.microsoft.com/zh-cn/dotnet/standard/design-guidelines/names-of-type-members)和 [C# 标识符命名约定](https://learn.microsoft.com/zh-cn/dotnet/csharp/fundamentals/coding-style/identifier-names)。
+
+- 类型、属性、方法和常量使用 `PascalCase`，参数和局部变量使用 `camelCase`，私有实例字段使用 `_camelCase`。接口名以 `I` 开头。
+- 类和 record 用名词或名词短语，例如 `Trade`、`ClosingPrice`。属性用名词、名词短语或形容词描述数据或状态，例如 `Quantity`、`EntryMethod`。布尔属性使用肯定形式，例如 `HasFee`。
+- 方法用动词或动词短语，说明调用时执行的操作。例如用 `NormalizeSymbol()` 表示标准化证券代码，用 `FindNewTrades()` 表示查找新增交易。避免用 `Code()`、`NewRows()` 这类只描述结果的名称。
+- 遵循[基于任务的异步模式（TAP）](https://learn.microsoft.com/zh-cn/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap)，异步方法名以 `Async` 结尾，例如 `FetchQuotesAsync()`。
+
+#### JustSchwab 项目约定
+
+- 判断方法优先用 `Is`、`Has`、`Can` 等开头，例如 `IsDividend()`。
+- 同一业务概念在项目内使用统一术语，避免含义不清的缩写。金额可能混用美元和美分时，名称要写明单位，例如 `FeeInCents`。转换方法要写清方向，例如 `ConvertDollarsToCents()`。
 
 ### 可读性
 

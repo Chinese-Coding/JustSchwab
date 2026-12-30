@@ -44,11 +44,15 @@ internal sealed class LedgerContext : DbContext
     protected override void OnModelCreating(ModelBuilder model)
     {
         var utc = new ValueConverter<DateTimeOffset, string>(
-            time => Store.UtcText(time),
+            time => Store.FormatUtcTime(time),
             text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal));
 
         var trades = model.Entity<Trade>();
         trades.ToTable("trades");
+        trades.Property(t => t.TradeDate).HasColumnName("day");
+        trades.Property(t => t.Quantity).HasColumnName("qty");
+        trades.Property(t => t.NetAmountInCents).HasColumnName("cents");
+        trades.Property(t => t.FeeInCents).HasColumnName("fee");
         trades.Property(t => t.InsertTime).HasColumnName("insert_time").HasConversion(utc);
         trades.Property(t => t.UpdateTime).HasColumnName("update_time").HasConversion(utc);
 

@@ -11,8 +11,8 @@ public class ReportTests
     private static readonly DateOnly Day = new(2026, 1, 5);
 
     /// <summary>构造以美分为净额的测试交易。</summary>
-    private static Trade Row(string action, long cents, decimal qty = 0, string code = "ABC") =>
-        new(Day, action, code, qty, 0, cents, "", "CSV");
+    private static Trade Row(string action, long cents, decimal quantity = 0, string code = "ABC") =>
+        new(Day, action, code, quantity, 0, cents, "", "CSV");
 
     /// <summary>平仓收益抵减回本价，账户盈亏扣除净入金。</summary>
     [Fact]
@@ -20,11 +20,11 @@ public class ReportTests
     {
         var book = new Book([Row("Wire Received", 10000), Row("Buy", -4000, 4), Row("Sell", 2600, 2)]);
         var prices = new Dictionary<string, decimal> { ["ABC"] = 12 };
-        var holding = Assert.Single(Portfolio.Holdings(book, prices));
+        var holding = Assert.Single(Portfolio.GetHoldings(book, prices));
         Assert.Equal(10m, holding.AveragePrice);
         Assert.Equal(7m, holding.BreakEvenPrice);
-        Assert.Equal(6m, Assert.Single(BreakdownReport.Closings(book)).Total);
-        var summary = Portfolio.Summary(book, prices, Day);
+        Assert.Equal(6m, Assert.Single(BreakdownReport.GroupClosings(book)).Total);
+        var summary = Portfolio.BuildSummary(book, prices, Day);
         Assert.Equal(110m, summary.Value);
         Assert.Equal(10m, summary.Profit);
         Assert.Equal(holding.Total, summary.Profit);
@@ -36,8 +36,8 @@ public class ReportTests
     {
         var book = new Book([Row("Buy", -1000, 1)]);
         var prices = new Dictionary<string, decimal>();
-        Assert.Equal(new AccountSummary(null, null, null, 1), Portfolio.Summary(book, prices, Day));
-        Assert.Equal(10m, Assert.Single(Portfolio.Holdings(book, prices)).AveragePrice);
+        Assert.Equal(new AccountSummary(null, null, null, 1), Portfolio.BuildSummary(book, prices, Day));
+        Assert.Equal(10m, Assert.Single(Portfolio.GetHoldings(book, prices)).AveragePrice);
     }
 
     /// <summary>流水和明细使用相同的扣税分类，其他交易保留原顺序。</summary>
@@ -52,7 +52,7 @@ public class ReportTests
         var buy = Row("Buy", -2000, 1);
         var dividend = Row("Reinvest Dividend", 1000);
         Trade[] trades = [tax, buy, dividend];
-        var lines = DividendMerge.Rows(trades);
+        var lines = DividendMerge.BuildRows(trades);
         Assert.Equal(2, lines.Count);
         Assert.Same(buy, Assert.Single(lines[0]));
         Assert.Equal([dividend, tax], lines[1]);
@@ -62,8 +62,8 @@ public class ReportTests
         Assert.Equal(9m, line.Cash);
         Assert.Equal(1m, line.Fee);
         var book = new Book(trades);
-        Assert.Equal(9m, Assert.Single(BreakdownReport.Income(book)).Total);
-        Assert.Equal(-1m, BreakdownReport.ByType(book).Single(g => g.Key == "股息扣税").Total);
+        Assert.Equal(9m, Assert.Single(BreakdownReport.GroupIncome(book)).Total);
+        Assert.Equal(-1m, BreakdownReport.GroupByType(book).Single(g => g.Key == "股息扣税").Total);
     }
 
     /// <summary>同日还有普通股息时不能确定税款归属。</summary>
@@ -71,7 +71,7 @@ public class ReportTests
     public void AmbiguousTaxStaysSeparate()
     {
         Trade[] rows = [Row("Reinvest Dividend", 500), Row("Cash Dividend", 100), Row("NRA Tax", -10)];
-        var lines = DividendMerge.Rows(rows);
+        var lines = DividendMerge.BuildRows(rows);
         Assert.Equal(rows, lines.Select(line => Assert.Single(line)));
     }
 
@@ -80,7 +80,7 @@ public class ReportTests
     public void HistoryChangesSkipUnchangedPrices()
     {
         var inputs = new Dictionary<string, string?> { ["A"] = "10.00", ["B"] = " ", ["C"] = "12" };
-        var changes = HistoryFill.Changes(Day, inputs, _ => 10m);
+        var changes = HistoryFill.GetPriceChanges(Day, inputs, _ => 10m);
         Assert.Equal(2, changes.Count);
         Assert.Contains(("B", Day, null), changes);
         Assert.Contains(("C", Day, 12m), changes);
@@ -90,7 +90,7 @@ public class ReportTests
     [Fact]
     public void CountsMissingMonthsPerSymbol()
     {
-        var count = HistoryFill.MissingCount([Row("Buy", -1000, 1)], Day.AddMonths(2), _ => _ => null);
+        var count = HistoryFill.CountMissingPrices([Row("Buy", -1000, 1)], Day.AddMonths(2), _ => _ => null);
         Assert.Equal(2, count);
     }
 
@@ -110,7 +110,7 @@ public class ReportTests
     public void FailureReasonDoesNotEchoRawMessages()
     {
         var error = new HttpRequestException("Bearer sample", null, System.Net.HttpStatusCode.Forbidden);
-        Assert.Equal("HTTP 403", Log.Reason(error));
-        Assert.Equal("FormatException", Log.Reason(new FormatException("123.45")));
+        Assert.Equal("HTTP 403", Log.GetErrorReason(error));
+        Assert.Equal("FormatException", Log.GetErrorReason(new FormatException("123.45")));
     }
 }

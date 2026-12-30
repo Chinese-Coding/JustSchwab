@@ -21,18 +21,18 @@ internal static class DividendMerge
     /// 每个元素是流水表的一行。合并行里股息排在前面，位置取第一条股息原来的位置。
     /// 同一天同一代码还有其他类型的股息时，分不清税属于哪一笔，保持原样。
     /// </summary>
-    public static List<Trade[]> Rows(IReadOnlyList<Trade> trades)
+    public static List<Trade[]> BuildRows(IReadOnlyList<Trade> trades)
     {
         var groups = new Dictionary<(DateOnly, string), Group>();
         foreach (var trade in trades)
         {
-            var tax = Book.DividendTax(trade.Action);
-            if (trade.Symbol == "" || (!tax && !Book.Dividend(trade.Action)))
+            var tax = Book.IsDividendTax(trade.Action);
+            if (trade.Symbol == "" || (!tax && !Book.IsDividend(trade.Action)))
             {
                 continue;
             }
 
-            var key = (trade.Day, trade.Symbol);
+            var key = (trade.TradeDate, trade.Symbol);
             if (!groups.TryGetValue(key, out var group))
             {
                 group = new Group();
@@ -56,8 +56,8 @@ internal static class DividendMerge
         var result = new List<Trade[]>();
         foreach (var trade in trades)
         {
-            if (!groups.TryGetValue((trade.Day, trade.Symbol), out var group)
-                || !group.CanMerge || (!Book.DividendTax(trade.Action) && !Book.Dividend(trade.Action)))
+            if (!groups.TryGetValue((trade.TradeDate, trade.Symbol), out var group)
+                || !group.CanMerge || (!Book.IsDividendTax(trade.Action) && !Book.IsDividend(trade.Action)))
             {
                 result.Add([trade]);
             }

@@ -55,7 +55,7 @@ public class StoreTests
                                     01/05/2026,Buy,ABC,0.125,$20.00,-$2.50
                                     01/01/2026,Wire Received,,,,$10.00
                                     """);
-            var imported = Trade.Read(path);
+            var imported = Trade.ReadTradesFromFile(path);
             db.Save([], imported);
             var saved = db.Load();
             Assert.All(saved, t =>
@@ -64,17 +64,17 @@ public class StoreTests
                 Assert.Equal(t.InsertTime, t.UpdateTime);
                 Assert.Equal("CSV", t.Source);
             });
-            Assert.Empty(Trade.NewRows(saved, imported.TakeLast(2)));
-            var manual = saved[1] with { Source = "手记", Day = new DateOnly(2026, 3, 5) };
+            Assert.Empty(Trade.FindNewTrades(saved, imported.TakeLast(2)));
+            var manual = saved[1] with { Source = "手记", TradeDate = new DateOnly(2026, 3, 5) };
             db.Save(saved, [manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
             var book = new Book(db.Load());
-            Assert.Equal(0.25m, book.Assets["ABC"].Qty);
+            Assert.Equal(0.25m, book.Assets["ABC"].Quantity);
             Assert.Equal(6m, book.Cash);
-            Assert.Equal(10m, book.Net);
+            Assert.Equal(10m, book.NetDeposits);
             Assert.Equal(1m, book.Income);
-            Assert.Equal(book.Income, book.Distributions.Sum(t => t.Cash));
+            Assert.Equal(book.Income, book.Distributions.Sum(t => t.NetAmountInDollars));
             Assert.Equal("手记", db.Load().Last().Source);
-            Assert.Equal(35.4567m, db.Prices()["ABC"]);
+            Assert.Equal(35.4567m, db.GetLatestPrices()["ABC"]);
         }
         finally
         {
@@ -94,17 +94,17 @@ public class StoreTests
                                     01/06/2026,Buy,ABC,1,$10.00,,-$10.00
                                     01/05/2026,Buy,ABC,1,$10.00,$0.65,-$10.65
                                     """);
-            var imported = Trade.Read(path);
-            Assert.Equal([65L, 0L], imported.Select(t => t.Fee!.Value));
+            var imported = Trade.ReadTradesFromFile(path);
+            Assert.Equal([65L, 0L], imported.Select(t => t.FeeInCents!.Value));
 
-            db.Save([], [imported[0] with { Fee = null }]);
+            db.Save([], [imported[0] with { FeeInCents = null }]);
             var saved = db.Load();
-            var fees = Trade.FeeUpdates(saved, imported);
-            db.Save(saved, Trade.NewRows(saved, imported), fees: fees);
+            var fees = Trade.FindFeeUpdates(saved, imported);
+            db.Save(saved, Trade.FindNewTrades(saved, imported), fees: fees);
 
-            Assert.Equal([65L, 0L], db.Load().Select(t => t.Fee!.Value));
-            Assert.Empty(Trade.FeeUpdates(db.Load(), imported));
-            Assert.Contains(db.Audit(), a => a.Action == "修改交易" && a.Detail.Contains("手续费 0.65"));
+            Assert.Equal([65L, 0L], db.Load().Select(t => t.FeeInCents!.Value));
+            Assert.Empty(Trade.FindFeeUpdates(db.Load(), imported));
+            Assert.Contains(db.GetAuditEntries(), a => a.Action == "修改交易" && a.Detail.Contains("手续费 0.65"));
         }
         finally
         {
@@ -152,7 +152,7 @@ public class StoreTests
         var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
         db.Save([], [trade]);
         var before = db.Load();
-        var invalid = trade with { Action = "Sell", Qty = 3, Cents = 3000 };
+        var invalid = trade with { Action = "Sell", Quantity = 3, NetAmountInCents = 3000 };
         Assert.Throws<FormatException>(() => db.Save(before, [trade, invalid]));
         Assert.Equal(before, db.Load());
     }
@@ -164,16 +164,16 @@ public class StoreTests
         var prices = new Dictionary<string, decimal> { ["ABC"] = 12.34567890123456789m };
         db.Save([], [], prices: prices);
         db.Save([], [], prices: prices);
-        Assert.Equal(prices, db.Prices());
+        Assert.Equal(prices, db.GetLatestPrices());
         db.SetCategory("ABC", "基金");
         db.SetCategory("ABC", "基金");
         db.SetCategory("ABC", "股票");
         db.SetCategory("ABC", "自动识别");
 
-        var audit = db.Audit();
+        var audit = db.GetAuditEntries();
         Assert.Single(audit, a => a.Action == "设置报价");
         Assert.Equal(2, audit.Count(a => a.Action == "设置分类"));
-        Assert.Equal("删除分类", Assert.Single(db.Audit(1)).Action);
+        Assert.Equal("删除分类", Assert.Single(db.GetAuditEntries(1)).Action);
         Assert.All(audit, a =>
         {
             Assert.True(a.Id > 0);
@@ -214,6 +214,6 @@ public class StoreTests
         Assert.Equal("手记", Assert.Single(db.Load()).Source);
         db.Clear(db.Load());
         Assert.Empty(db.Load());
-        Assert.Equal(10, db.Prices()["ABC"]);
+        Assert.Equal(10, db.GetLatestPrices()["ABC"]);
     }
 }

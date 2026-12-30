@@ -8,34 +8,34 @@ namespace JustSchwab.Models;
 
 /// <summary>
 /// 一笔流水，对应数据库 trades 表的一行。
-/// Cents 是净额（美分，用整数避免舍入误差）：收到钱为正，付出钱为负。
-/// Fee 是手续费（美分），已含在 Cents 里；null 表示没有记录。
+/// NetAmountInCents 是净额（美分，用整数避免舍入误差）：收到钱为正，付出钱为负。
+/// FeeInCents 是手续费（美分），已含在 NetAmountInCents 里；null 表示没有记录。
 /// Source 是来源：手记 / CSV / JSON。InsertTime 是写入账本的时间，同一批导入的值相同。
 /// </summary>
 internal partial record Trade(
     long Id,
-    DateOnly Day,
+    DateOnly TradeDate,
     string Action,
     string Symbol,
-    decimal Qty,
+    decimal Quantity,
     decimal Price,
-    long Cents,
+    long NetAmountInCents,
     string Note,
     string Source,
-    long? Fee,
+    long? FeeInCents,
     DateTimeOffset InsertTime,
     DateTimeOffset UpdateTime
 )
 {
     /// <summary>新建流水，保存时分配主键并填写两个时间。</summary>
-    public Trade(DateOnly day, string action, string symbol, decimal qty, decimal price,
-        long cents, string note, string source, long? fee = null)
-        : this(0, day, action, symbol, qty, price, cents, note, source, fee, default, default)
+    public Trade(DateOnly tradeDate, string action, string symbol, decimal quantity, decimal price,
+        long netAmountInCents, string note, string source, long? feeInCents = null)
+        : this(0, tradeDate, action, symbol, quantity, price, netAmountInCents, note, source, feeInCents, default, default)
     {
     }
 
-    public string Method => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
-    public decimal Cash => Dollars(Cents);
+    public string EntryMethod => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
+    public decimal NetAmountInDollars => ConvertCentsToDollars(NetAmountInCents);
 
     /// <summary>一美元的美分数，库里的金额按美分存整数。</summary>
     private const int CentsPerDollar = 100;
@@ -45,28 +45,28 @@ internal partial record Trade(
     /// </summary>
     /// <param name="cents">美分。</param>
     /// <returns>美元。</returns>
-    public static decimal Dollars(long cents) => cents / (decimal)CentsPerDollar;
+    public static decimal ConvertCentsToDollars(long cents) => cents / (decimal)CentsPerDollar;
 
     /// <summary>
     /// 统一证券代码写法：去首尾空格、转大写、连续空白压成一个。
     /// </summary>
-    public static string Code(string s)
+    public static string NormalizeSymbol(string symbol)
     {
-        return WhitespaceRegex().Replace(s.Trim().ToUpperInvariant(), " ");
+        return GetWhitespaceRegex().Replace(symbol.Trim().ToUpperInvariant(), " ");
     }
 
     /// <summary>
     /// 解析金额文本，支持 $、千分位和括号表示的负数；空白按 0 处理。
     /// </summary>
-    public static decimal Number(string s)
+    public static decimal ParseNumber(string textValue)
     {
-        if (string.IsNullOrWhiteSpace(s))
+        if (string.IsNullOrWhiteSpace(textValue))
         {
             return 0;
         }
 
         // 不用 decimal.Parse：它的异常信息带原文，会把金额或价格写进日志。
-        var text = s.Replace("$", "");
+        var text = textValue.Replace("$", "");
         const NumberStyles style = NumberStyles.Number | NumberStyles.AllowParentheses;
         return decimal.TryParse(text, style, CultureInfo.InvariantCulture, out var number)
             ? number
@@ -76,15 +76,15 @@ internal partial record Trade(
     /// <summary>
     /// 美元转美分，四舍五入。
     /// </summary>
-    public static long Money(decimal n)
+    public static long ConvertDollarsToCents(decimal dollars)
     {
-        return (long)decimal.Round(n * CentsPerDollar, 0, MidpointRounding.AwayFromZero);
+        return (long)decimal.Round(dollars * CentsPerDollar, 0, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>
     /// 读 CSV，每行返回“列名 → 值”。第一个包含全部 required 列的行当作表头，之前的行忽略。
     /// </summary>
-    public static IEnumerable<Dictionary<string, string>> Csv(string path, params string[] required)
+    public static IEnumerable<Dictionary<string, string>> ReadCsvRows(string path, params string[] required)
     {
         using var reader = new TextFieldParser(path);
         reader.SetDelimiters(",");
@@ -130,7 +130,7 @@ internal partial record Trade(
     /// <summary>
     /// 读嘉信导出的 CSV 或 JSON，返回按日期从早到晚排列的交易。
     /// </summary>
-    public static List<Trade> Read(string path)
+    public static List<Trade> ReadTradesFromFile(string path)
     {
         var trades = new List<Trade>();
         if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -145,62 +145,62 @@ internal partial record Trade(
                     fields.Add(field.Name, field.Value.ToString().Trim());
                 }
 
-                trades.Add(Parse(fields, "JSON"));
+                trades.Add(ParseTrade(fields, "JSON"));
             }
         }
         else
         {
             trades.AddRange(
-                Csv(path, "Date", "Action", "Symbol", "Quantity", "Amount")
-                    .Select(row => Parse(row, "CSV"))
+                ReadCsvRows(path, "Date", "Action", "Symbol", "Quantity", "Amount")
+                    .Select(row => ParseTrade(row, "CSV"))
             );
         }
 
         // 先倒序再按日期稳定排序，使同一天内的交易顺序与文件中相反（嘉信文件是新的在前）。
         trades.Reverse();
-        return [.. trades.OrderBy(t => t.Day)];
+        return [.. trades.OrderBy(t => t.TradeDate)];
     }
 
     /// <summary>
     /// 把文件里的一行转成交易。
     /// </summary>
-    /// <param name="r">列名到值。</param>
+    /// <param name="fields">列名到值。</param>
     /// <param name="source">来源格式。</param>
     /// <returns>交易。</returns>
-    private static Trade Parse(Dictionary<string, string> r, string source)
+    private static Trade ParseTrade(Dictionary<string, string> fields, string source)
     {
         // 日期可能写成 "a as of b"，取第一个日期；原文会保留在备注里。
-        var date = r["Date"].Split(' ')[0];
-        var action = r["Action"];
-        if (string.IsNullOrWhiteSpace(r["Amount"]) && action != "Journal" && !Book.Expiry(action))
+        var date = fields["Date"].Split(' ')[0];
+        var action = fields["Action"];
+        if (string.IsNullOrWhiteSpace(fields["Amount"]) && action != "Journal" && !Book.IsOptionExpiration(action))
         {
             throw new FormatException(date + " " + action + " 缺少净额");
         }
 
         // 文件没有手续费列时记为 null，有列但为空表示没有手续费。
-        long? fee = r.TryGetValue("Fees & Comm", out var text) ? Money(Number(text)) : null;
+        long? fee = fields.TryGetValue("Fees & Comm", out var text) ? ConvertDollarsToCents(ParseNumber(text)) : null;
 
         return new Trade(
             DateOnly.ParseExact(date, "M/d/yyyy", CultureInfo.InvariantCulture),
             action,
-            Code(r["Symbol"]), Number(r["Quantity"]),
-            Number(r.GetValueOrDefault("Price", "")),
-            Money(Number(r["Amount"])),
-            r.GetValueOrDefault("Description", "") + " " + r["Date"],
+            NormalizeSymbol(fields["Symbol"]), ParseNumber(fields["Quantity"]),
+            ParseNumber(fields.GetValueOrDefault("Price", "")),
+            ConvertDollarsToCents(ParseNumber(fields["Amount"])),
+            fields.GetValueOrDefault("Description", "") + " " + fields["Date"],
             source,
             fee
         );
     }
 
     /// <summary>手续费可能在后一次导入时补齐，因此不参与成交匹配。</summary>
-    private readonly record struct MatchKey(DateOnly Day, string Action, string Symbol, decimal Qty, long Cents);
+    private readonly record struct MatchKey(DateOnly TradeDate, string Action, string Symbol, decimal Quantity, long NetAmountInCents);
 
-    private MatchKey Key => new(Day, Action, Symbol, Qty, Cents);
+    private MatchKey Key => new(TradeDate, Action, Symbol, Quantity, NetAmountInCents);
 
     /// <summary>
     /// 按次数匹配。文件中超出已有笔数的相同成交仍需入账。
     /// </summary>
-    public static List<Trade> NewRows(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
+    public static List<Trade> FindNewTrades(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
     {
         var counts = new Dictionary<MatchKey, int>();
         foreach (var trade in existing)
@@ -209,16 +209,16 @@ internal partial record Trade(
         }
 
         var result = new List<Trade>();
-        foreach (var t in incoming)
+        foreach (var trade in incoming)
         {
-            var key = t.Key;
+            var key = trade.Key;
             if (counts.GetValueOrDefault(key) > 0)
             {
                 counts[key]--;
             }
             else
             {
-                result.Add(t);
+                result.Add(trade);
             }
         }
 
@@ -226,9 +226,9 @@ internal partial record Trade(
     }
 
     /// <summary>
-    /// 按与 NewRows 相同的条件匹配，返回可以补填手续费的已有记录（Fee 已填入新值）。
+    /// 按与 FindNewTrades 相同的条件匹配，返回可以补填手续费的已有记录（FeeInCents 已填入新值）。
     /// </summary>
-    public static List<Trade> FeeUpdates(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
+    public static List<Trade> FindFeeUpdates(IEnumerable<Trade> existing, IEnumerable<Trade> incoming)
     {
         var matches = new Dictionary<MatchKey, Queue<Trade>>();
         foreach (var trade in existing)
@@ -243,12 +243,12 @@ internal partial record Trade(
         }
 
         var result = new List<Trade>();
-        foreach (var t in incoming)
+        foreach (var trade in incoming)
         {
-            if (matches.TryGetValue(t.Key, out var queue)
-                && queue.TryDequeue(out var old) && old.Fee == null && t.Fee != null)
+            if (matches.TryGetValue(trade.Key, out var queue)
+                && queue.TryDequeue(out var old) && old.FeeInCents == null && trade.FeeInCents != null)
             {
-                result.Add(old with { Fee = t.Fee });
+                result.Add(old with { FeeInCents = trade.FeeInCents });
             }
         }
 
@@ -257,5 +257,5 @@ internal partial record Trade(
 
     /// <summary>匹配证券代码中的连续空白。</summary>
     [GeneratedRegex(@"\s+")]
-    private static partial Regex WhitespaceRegex();
+    private static partial Regex GetWhitespaceRegex();
 }
