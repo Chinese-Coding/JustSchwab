@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using JustSchwab.Models;
 using JustSchwab.Services;
+using JustSchwab.Utilities;
 
 namespace JustSchwab.Views;
 
@@ -91,7 +92,7 @@ internal partial class MainWindow
                 throw new Exception("缺少报价");
             }
 
-            _db.Save(_rows, [], prices: new Dictionary<string, decimal> { { s, Trade.ParseNumber(price.Text) } });
+            _db.Save(_rows, [], prices: new Dictionary<string, decimal> { { s, NumberParser.Parse(price.Text) } });
             Reload();
         });
     }
@@ -129,7 +130,7 @@ internal partial class MainWindow
         var note = Input("备注");
         return ShowDialogAsync("记一笔", form, "保存交易", () =>
         {
-            var t = Entry.CreateManualTrade(new ManualInput(
+            var t = ManualTradeFactory.Create(new ManualInput(
                 date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", quantity.Text ?? "", price.Text ?? "",
                 fee.Text ?? "", cash.Text ?? "", note.Text ?? ""));
             _db.Save(_rows, [t]);
@@ -168,7 +169,7 @@ internal partial class MainWindow
         var path = files[0].TryGetLocalPath() ?? throw new Exception("请选择本地文件");
         if (quote)
         {
-            var prices = Entry.ReadQuotesFromFile(path, _book);
+            var prices = QuoteImporter.ReadFromFile(path, _book);
             if (prices.Count == 0)
             {
                 throw new Exception("没有匹配的报价");
@@ -183,9 +184,9 @@ internal partial class MainWindow
         }
 
         // 过滤掉账本里已有的交易，让用户勾选确认。
-        var incoming = Trade.ReadTradesFromFile(path);
-        var added = Trade.FindNewTrades(_rows, incoming);
-        var fees = Trade.FindFeeUpdates(_rows, incoming);
+        var incoming = TradeImporter.ReadFromFile(path);
+        var added = TradeMatcher.FindNewTrades(_rows, incoming);
+        var fees = TradeMatcher.FindFeeUpdates(_rows, incoming);
         if (added.Count == 0 && fees.Count == 0)
         {
             await ShowMessageAsync("导入交易", $"读取 {incoming.Count} 笔，无新增交易");
@@ -204,7 +205,7 @@ internal partial class MainWindow
         foreach (var t in added)
         {
             // 和某条手动记录的日期、代码、数量相同时默认不勾选，避免重复入账。
-            var match = Entry.MatchesManual(_rows, t);
+            var match = TradeMatcher.MatchesManual(_rows, t);
             var check = new CheckBox
             {
                 IsChecked = !match,

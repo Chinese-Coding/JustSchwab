@@ -29,8 +29,8 @@ internal static class BreakdownReport
     /// <summary>将嘉信操作映射到收入明细类别。</summary>
     private static string GetIncomeType(Trade trade) => trade.Action switch
     {
-        _ when Book.IsDividend(trade.Action) => "税前股息",
-        _ when Book.IsDividendTax(trade.Action) => "股息扣税",
+        _ when TradeActions.IsDividend(trade.Action) => "税前股息",
+        _ when TradeActions.IsDividendTax(trade.Action) => "股息扣税",
         "Long Term Cap Gain" or "Short Term Cap Gain" => "资本利得分配",
         "Service Fee" => "服务费",
         "Promotional Award" => "奖励",

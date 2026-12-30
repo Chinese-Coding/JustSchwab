@@ -1,4 +1,5 @@
 using JustSchwab.Models;
+using JustSchwab.Utilities;
 
 namespace JustSchwab.Services;
 
@@ -102,7 +103,7 @@ internal static class MonthlyReport
             ? Returns.CalculatePeriodReturn(after.Transfers, startValue, value, opening.End, end)
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
-        decimal? fees = trades.All(t => t.FeeInCents == null) ? null : Trade.ConvertCentsToDollars(trades.Sum(t => t.FeeInCents ?? 0));
+        decimal? fees = trades.All(t => t.FeeInCents == null) ? null : MoneyConverter.ConvertCentsToDollars(trades.Sum(t => t.FeeInCents ?? 0));
         return new ReportRow(
             month, isYear, after.NetDeposits - before.NetDeposits, after.RealizedGain - before.RealizedGain,
             after.Income - before.Income, after.Cash, fees, endValue, rate

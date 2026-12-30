@@ -1,5 +1,6 @@
 using JustSchwab.Data;
 using JustSchwab.Models;
+using JustSchwab.Utilities;
 
 namespace JustSchwab.Services;
 
@@ -78,7 +79,7 @@ internal static class HistoryFill
         var changes = new List<(string, DateOnly, decimal?)>();
         foreach (var (code, text) in inputs)
         {
-            decimal? price = string.IsNullOrWhiteSpace(text) ? null : Trade.ParseNumber(text);
+            decimal? price = string.IsNullOrWhiteSpace(text) ? null : NumberParser.Parse(text);
             if (price != saved(code))
             {
                 changes.Add((code, end, price));

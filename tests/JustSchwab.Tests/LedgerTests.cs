@@ -48,8 +48,8 @@ public class LedgerTests
     public void ImportCountsIdenticalTrades()
     {
         var first = Entry("Buy", 1, -999);
-        Assert.Single(Trade.FindNewTrades([first], [first, first]));
-        Assert.Empty(Trade.FindNewTrades([first, first], [first, first]));
+        Assert.Single(TradeMatcher.FindNewTrades([first], [first, first]));
+        Assert.Empty(TradeMatcher.FindNewTrades([first, first], [first, first]));
     }
 
     [Fact]

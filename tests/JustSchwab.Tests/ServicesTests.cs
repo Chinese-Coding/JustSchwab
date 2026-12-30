@@ -1,5 +1,6 @@
 using JustSchwab.Models;
 using JustSchwab.Services;
+using JustSchwab.Utilities;
 using Xunit;
 
 namespace JustSchwab.Tests;
@@ -14,12 +15,55 @@ public class ServicesTests
         return new ManualInput("2026-01-05", action, code, quantity, price, fee, cash, "");
     }
 
+    [Fact]
+    public void MoneyConversionRoundsHalfCentsAwayFromZero()
+    {
+        Assert.Equal(101L, MoneyConverter.ConvertDollarsToCents(1.005m));
+        Assert.Equal(-101L, MoneyConverter.ConvertDollarsToCents(-1.005m));
+        Assert.Equal(-1.01m, MoneyConverter.ConvertCentsToDollars(-101));
+    }
+
+    [Fact]
+    public void ImportNormalizesSymbolsAndPreservesMissingFees()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.json");
+        try
+        {
+            File.WriteAllText(path, """
+                {"BrokerageTransactions":[
+                    {"Date":"1/5/2026","Action":"Buy","Symbol":" abc   1/16/2026  50 c ",
+                     "Quantity":"1","Price":"10","Amount":"($1,000.00)"}
+                ]}
+                """);
+            var trade = Assert.Single(TradeImporter.ReadFromFile(path));
+            Assert.Equal("ABC 1/16/2026 50 C", trade.Symbol);
+            Assert.Equal(-100000L, trade.NetAmountInCents);
+            Assert.Null(trade.FeeInCents);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void FeeMatchingPreservesDuplicateOrderAndExistingFees()
+    {
+        var first = ManualTradeFactory.Create(Input("Buy")) with { Id = 1 };
+        var second = first with { Id = 2, FeeInCents = null };
+        var incoming = new[] { first with { FeeInCents = 5 }, first with { FeeInCents = 0 } };
+
+        var update = Assert.Single(TradeMatcher.FindFeeUpdates([first, second], incoming));
+        Assert.Equal(second with { FeeInCents = 0 }, update);
+        Assert.Null(second.FeeInCents);
+    }
+
     [Theory]
     [InlineData("Buy", -20100)]
     [InlineData("Sell", 19900)]
     public void ManualTradeComputesCashIncludingFee(string action, long cents)
     {
-        var trade = Entry.CreateManualTrade(Input(action));
+        var trade = ManualTradeFactory.Create(Input(action));
 
         Assert.Equal(cents, trade.NetAmountInCents);
         Assert.Equal(100, trade.FeeInCents);
@@ -28,13 +72,13 @@ public class ServicesTests
     [Fact]
     public void ManualOptionActionRequiresFullContract()
     {
-        Assert.Throws<Exception>(() => Entry.CreateManualTrade(Input("Sell to Open")));
+        Assert.Throws<Exception>(() => ManualTradeFactory.Create(Input("Sell to Open")));
     }
 
     [Fact]
     public void InvalidNumberMessageDoesNotEchoTheInput()
     {
-        var error = Assert.Throws<FormatException>(() => Trade.ParseNumber("12x34"));
+        var error = Assert.Throws<FormatException>(() => NumberParser.Parse("12x34"));
 
         Assert.DoesNotContain("12x34", error.Message);
     }

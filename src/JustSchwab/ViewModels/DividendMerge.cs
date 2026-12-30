@@ -26,8 +26,8 @@ internal static class DividendMerge
         var groups = new Dictionary<(DateOnly, string), Group>();
         foreach (var trade in trades)
         {
-            var tax = Book.IsDividendTax(trade.Action);
-            if (trade.Symbol == "" || (!tax && !Book.IsDividend(trade.Action)))
+            var tax = TradeActions.IsDividendTax(trade.Action);
+            if (trade.Symbol == "" || (!tax && !TradeActions.IsDividend(trade.Action)))
             {
                 continue;
             }
@@ -57,7 +57,7 @@ internal static class DividendMerge
         foreach (var trade in trades)
         {
             if (!groups.TryGetValue((trade.TradeDate, trade.Symbol), out var group)
-                || !group.CanMerge || (!Book.IsDividendTax(trade.Action) && !Book.IsDividend(trade.Action)))
+                || !group.CanMerge || (!TradeActions.IsDividendTax(trade.Action) && !TradeActions.IsDividend(trade.Action)))
             {
                 result.Add([trade]);
             }

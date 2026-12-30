@@ -1,4 +1,5 @@
 using JustSchwab.Models;
+using JustSchwab.Utilities;
 
 namespace JustSchwab.Services;
 
@@ -30,8 +31,8 @@ internal static class LedgerReport
         var fee = 0m;
         foreach (var trade in line)
         {
-            fee += Trade.ConvertCentsToDollars(trade.FeeInCents ?? 0);
-            if (line.Count > 1 && Book.IsDividendTax(trade.Action))
+            fee += MoneyConverter.ConvertCentsToDollars(trade.FeeInCents ?? 0);
+            if (line.Count > 1 && TradeActions.IsDividendTax(trade.Action))
             {
                 fee -= trade.NetAmountInDollars;
             }
@@ -68,7 +69,7 @@ internal static class LedgerReport
             {
                 count++;
                 // 只有买卖应当带手续费，股息、出入金等没有记录是正常的。
-                if (Book.GetPositionEffect(trade.Action) != 0 && trade.FeeInCents == null)
+                if (TradeActions.GetPositionEffect(trade.Action) != 0 && trade.FeeInCents == null)
                 {
                     unknownFees++;
                 }

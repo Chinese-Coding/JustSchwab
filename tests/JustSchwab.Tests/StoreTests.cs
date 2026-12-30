@@ -55,7 +55,7 @@ public class StoreTests
                                     01/05/2026,Buy,ABC,0.125,$20.00,-$2.50
                                     01/01/2026,Wire Received,,,,$10.00
                                     """);
-            var imported = Trade.ReadTradesFromFile(path);
+            var imported = TradeImporter.ReadFromFile(path);
             db.Save([], imported);
             var saved = db.Load();
             Assert.All(saved, t =>
@@ -64,7 +64,7 @@ public class StoreTests
                 Assert.Equal(t.InsertTime, t.UpdateTime);
                 Assert.Equal("CSV", t.Source);
             });
-            Assert.Empty(Trade.FindNewTrades(saved, imported.TakeLast(2)));
+            Assert.Empty(TradeMatcher.FindNewTrades(saved, imported.TakeLast(2)));
             var manual = saved[1] with { Source = "手记", TradeDate = new DateOnly(2026, 3, 5) };
             db.Save(saved, [manual], prices: new Dictionary<string, decimal> { ["ABC"] = 35.4567m });
             var book = new Book(db.Load());
@@ -94,16 +94,16 @@ public class StoreTests
                                     01/06/2026,Buy,ABC,1,$10.00,,-$10.00
                                     01/05/2026,Buy,ABC,1,$10.00,$0.65,-$10.65
                                     """);
-            var imported = Trade.ReadTradesFromFile(path);
+            var imported = TradeImporter.ReadFromFile(path);
             Assert.Equal([65L, 0L], imported.Select(t => t.FeeInCents!.Value));
 
             db.Save([], [imported[0] with { FeeInCents = null }]);
             var saved = db.Load();
-            var fees = Trade.FindFeeUpdates(saved, imported);
-            db.Save(saved, Trade.FindNewTrades(saved, imported), fees: fees);
+            var fees = TradeMatcher.FindFeeUpdates(saved, imported);
+            db.Save(saved, TradeMatcher.FindNewTrades(saved, imported), fees: fees);
 
             Assert.Equal([65L, 0L], db.Load().Select(t => t.FeeInCents!.Value));
-            Assert.Empty(Trade.FindFeeUpdates(db.Load(), imported));
+            Assert.Empty(TradeMatcher.FindFeeUpdates(db.Load(), imported));
             Assert.Contains(db.GetAuditEntries(), a => a.Action == "修改交易" && a.Detail.Contains("手续费 0.65"));
         }
         finally

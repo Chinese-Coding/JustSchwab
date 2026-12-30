@@ -35,7 +35,7 @@ internal partial class MainWindow
             "Reinvest Dividend" => "再投资股息",
             "Reinvest Shares" => "再投资买入",
             "Foreign Tax Paid" => "境外税",
-            _ when Book.IsDividendTax(action) => "预扣税",
+            _ when TradeActions.IsDividendTax(action) => "预扣税",
             "Long Term Cap Gain" => "长期资本利得",
             "Short Term Cap Gain" => "短期资本利得",
             "Credit Interest" or "Bank Interest" => "利息",
@@ -46,7 +46,7 @@ internal partial class MainWindow
             "Journal" => "内部转账",
             "Matured" => "到期兑付",
             "Redemption" => "赎回",
-            _ => Book.IsOptionExpiration(action) ? "期权到期" : action
+            _ => TradeActions.IsOptionExpiration(action) ? "期权到期" : action
         };
     }
 

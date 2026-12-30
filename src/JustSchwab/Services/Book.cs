@@ -36,39 +36,6 @@ internal partial class Book
     /// <returns>持仓列表。</returns>
     public List<Position> GetOpenPositions() => [.. Assets.Values.Where(position => position.Quantity != 0)];
 
-    /// <summary>税前股息，包括以再投资形式发放的股息。</summary>
-    public static bool IsDividend(string action) =>
-        action is "Qualified Dividend" or "Cash Dividend" or "Reinvest Dividend" or "Non-Qualified Div";
-
-    /// <summary>
-    /// 是否为股息的预扣税或境外税。
-    /// </summary>
-    /// <param name="action">嘉信操作名。</param>
-    /// <returns>是税款时为 true。</returns>
-    public static bool IsDividendTax(string action) =>
-        action is "NRA Tax Adj" or "NRA Tax" or "NRA Withholding" or "Foreign Tax Paid";
-
-    /// <summary>判断嘉信操作是否表示期权到期。</summary>
-    public static bool IsOptionExpiration(string action)
-    {
-        return action is "Expired" or "Expiration" or "Option Expiration" or "Option Expired";
-    }
-
-    /// <summary>
-    /// 操作对持仓的影响：1 买入开多，-1 卖出开空，2 卖出平多，-2 买入平空，0 不影响持仓。
-    /// </summary>
-    public static int GetPositionEffect(string action)
-    {
-        return action switch
-        {
-            "Buy" or "Reinvest Shares" or "Buy to Open" => 1,
-            "Sell Short" or "Sell to Open" => -1,
-            "Sell" or "Sell to Close" or "Redemption" or "Matured" => 2,
-            "Buy to Cover" or "Buy to Close" => -2,
-            _ => 0
-        };
-    }
-
     /// <summary>
     /// asOf 是账本截止日，判断期权是否过期时用它；默认是今天。
     /// </summary>
@@ -103,12 +70,12 @@ internal partial class Book
                 }
             }
 
-            var isDistribution = IsDividend(action) || IsDividendTax(action)
+            var isDistribution = TradeActions.IsDividend(action) || TradeActions.IsDividendTax(action)
                       || action is "Long Term Cap Gain" or "Short Term Cap Gain" or "Bond Interest";
-            var side = GetPositionEffect(action);
+            var side = TradeActions.GetPositionEffect(action);
             var label = $"{trade.TradeDate:yyyy-MM-dd} {symbol} {action}";
             // 不认识的操作只影响现金，并记一条提示。
-            if (!isDistribution && side == 0 && !IsOptionExpiration(action))
+            if (!isDistribution && side == 0 && !TradeActions.IsOptionExpiration(action))
             {
                 Issues.Add(label + " 仅计现金");
                 continue;
@@ -153,7 +120,7 @@ internal partial class Book
             }
 
             position.LastTradeDate = trade.TradeDate;
-            position.IsExpired = IsOptionExpiration(action);
+            position.IsExpired = TradeActions.IsOptionExpiration(action);
             // 到期流水没有方向，按当前持仓推断；没写数量时视为全部到期。
             if (position.IsExpired)
             {

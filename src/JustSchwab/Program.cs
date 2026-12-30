@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using JustSchwab.Data;
-using JustSchwab.Models;
 using JustSchwab.Services;
 using JustSchwab.Views;
 
@@ -53,7 +52,7 @@ internal class Program : Application
             var files = Directory.GetFiles(Root, "*_Transactions_*.csv");
             if (files.Length == 1)
             {
-                var rows = Trade.ReadTradesFromFile(files[0]);
+                var rows = TradeImporter.ReadFromFile(files[0]);
                 _ = new Book(rows);
                 using var db = new Store(FileName);
                 db.Save([], rows);
