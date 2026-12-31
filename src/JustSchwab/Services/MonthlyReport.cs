@@ -14,6 +14,7 @@ namespace JustSchwab.Services;
 /// <param name="Cash">期末现金。</param>
 /// <param name="Fees">期间手续费；没有任何手续费记录时为 null。</param>
 /// <param name="Value">期末账户估值；缺价格或有待核对项时为 null。</param>
+/// <param name="TotalProfit">期末估值减期初估值，再扣除期间净入金。</param>
 /// <param name="Rate">期间收益率，不年化；无法计算时为 null。</param>
 internal record ReportRow(
     MonthBook Month,
@@ -24,11 +25,15 @@ internal record ReportRow(
     decimal Cash,
     decimal? Fees,
     decimal? Value,
+    decimal? TotalProfit,
     double? Rate
 )
 {
     /// <summary>当期已实现交易盈亏和税后分配之和。</summary>
     public decimal RealizedTotal => Realized + Income;
+
+    /// <summary>扣除已实现部分，跨月平仓时抵消期初已有的浮盈浮亏。</summary>
+    public decimal? UnrealizedChange => TotalProfit - RealizedTotal;
 }
 
 /// <summary>
@@ -104,9 +109,10 @@ internal static class MonthlyReport
             : null;
         // 一笔手续费记录都没有时给 null，避免误读为零。
         decimal? fees = trades.All(t => t.FeeInCents == null) ? null : MoneyConverter.ConvertCentsToDollars(trades.Sum(t => t.FeeInCents ?? 0));
+        var netDeposit = after.NetDeposits - before.NetDeposits;
         return new ReportRow(
-            month, isYear, after.NetDeposits - before.NetDeposits, after.RealizedGain - before.RealizedGain,
-            after.Income - before.Income, after.Cash, fees, endValue, rate
+            month, isYear, netDeposit, after.RealizedGain - before.RealizedGain,
+            after.Income - before.Income, after.Cash, fees, endValue, endValue - opening.Value - netDeposit, rate
         );
     }
 }

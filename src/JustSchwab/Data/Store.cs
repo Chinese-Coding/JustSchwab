@@ -4,6 +4,7 @@ using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Data;
 
@@ -13,6 +14,7 @@ internal class Store : IDisposable
     /// <summary>当前账本格式版本，与 Schema.sql 中的 user_version 保持一致。</summary>
     internal const int SchemaVersion = 3;
 
+    private readonly ILogger<Store> _logger;
     private readonly SqliteConnection _db;
 
     public string DataSource { get; }
@@ -37,8 +39,9 @@ internal class Store : IDisposable
 
 
     /// <summary>只初始化空库，不修改不兼容的旧账本。</summary>
-    public Store(string file)
+    public Store(string file, ILogger<Store> logger)
     {
+        _logger = logger;
         _db = Open(file);
         DataSource = _db.DataSource;
         try
@@ -99,7 +102,7 @@ internal class Store : IDisposable
 
             File.Move(temp, target, true);
             AddAudit("导出备份", target);
-            Log.Information("导出备份：" + target);
+            _logger.LogInformation("导出备份：{Path}", target);
         }
         finally
         {
@@ -171,7 +174,7 @@ internal class Store : IDisposable
         transaction.Commit();
         foreach (var change in changes)
         {
-            Log.Information(change);
+            _logger.LogInformation("{Change}", change);
         }
     }
 
@@ -184,7 +187,7 @@ internal class Store : IDisposable
         using var db = new LedgerContext(_db, transaction);
         db.Trades.ExecuteDelete();
         transaction.Commit();
-        Log.Information($"清空交易：{current.Count} 笔，备份 {backup}");
+        _logger.LogInformation("清空交易：{Count} 笔，备份 {Backup}", current.Count, backup);
         return backup;
     }
 
@@ -228,7 +231,7 @@ internal class Store : IDisposable
         db.Trades.Where(t => EF.Parameter(ids).Contains(t.Id)).ExecuteDelete();
 
         transaction.Commit();
-        Log.Information($"撤销导入：{lastImportBatch.Count} 笔，备份 {backup}");
+        _logger.LogInformation("撤销导入：{Count} 笔，备份 {Backup}", lastImportBatch.Count, backup);
         return backup;
     }
 
@@ -245,7 +248,8 @@ internal class Store : IDisposable
             try
             {
                 using var transaction = _db.BeginTransaction();
-                AddAudit("从备份恢复", $"{Path.GetFullPath(path)}，原账本备份 {backup}", transaction);
+                var source = Path.GetFullPath(path);
+                AddAudit("从备份恢复", $"{source}，原账本备份 {backup}", transaction);
                 Execute("""
                         INSERT INTO audit(insert_time,action,detail)
                         SELECT insert_time,action,detail FROM src.audit s WHERE NOT EXISTS(
@@ -262,10 +266,11 @@ internal class Store : IDisposable
                         DELETE FROM main.closes;
                         INSERT INTO main.closes(symbol,day,price,source,insert_time,update_time)
                             SELECT symbol,day,price,source,insert_time,update_time FROM src.closes;
-                        """, transaction);
+                        """, transaction
+                );
                 Book.ValidateTrades(Load(transaction));
                 transaction.Commit();
-                Log.Information($"从备份恢复：{Path.GetFullPath(path)}，原账本备份 {backup}");
+                _logger.LogInformation("从备份恢复：{Path}，原账本备份 {Backup}", source, backup);
             }
             finally
             {
@@ -317,7 +322,7 @@ internal class Store : IDisposable
             );
         }
 
-        Log.Information($"类别已设置：{symbol} {kind}");
+        _logger.LogInformation("类别已设置：{Symbol} {Kind}", symbol, kind);
     }
 
     /// <summary>按日期和录入顺序读出全部交易。</summary>
@@ -386,21 +391,23 @@ internal class Store : IDisposable
                 }
 
                 var quoteTime = timestamps?[s] ?? now;
-                db.Database.ExecuteSql($"""
-                                        INSERT INTO quotes(symbol, price, quote_time, insert_time, update_time)
-                                        VALUES({s}, {v}, {quoteTime}, {now}, {now})
-                                        ON CONFLICT(symbol) DO UPDATE SET
-                                            price = excluded.price,
-                                            quote_time = excluded.quote_time,
-                                            update_time = excluded.update_time
-                                        """);
+                db.Database.ExecuteSql(
+                    $"""
+                     INSERT INTO quotes(symbol, price, quote_time, insert_time, update_time)
+                     VALUES({s}, {v}, {quoteTime}, {now}, {now})
+                     ON CONFLICT(symbol) DO UPDATE SET
+                         price = excluded.price,
+                         quote_time = excluded.quote_time,
+                         update_time = excluded.update_time
+                     """
+                );
             }
         }
 
         Book.ValidateTrades(Load(transaction));
         transaction.Commit();
-        Log.Information(
-            $"账本已保存：新增 {additions.Count}，删除 {(remove != 0 ? 1 : 0)}，补填手续费 {fees?.Count ?? 0}，报价 {prices?.Count ?? 0}");
+        _logger.LogInformation("账本已保存：新增 {Added}，删除 {Removed}，补填手续费 {Fees}，报价 {Quotes}",
+            additions.Count, remove != 0 ? 1 : 0, fees?.Count ?? 0, prices?.Count ?? 0);
     }
 
     /// <summary>释放账本连接。</summary>

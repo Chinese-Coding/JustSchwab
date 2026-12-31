@@ -15,7 +15,7 @@ public class StoreTests
         var path = Path.GetTempFileName();
         try
         {
-            using var store = new Store(path);
+            using var store = TestServices.OpenStore(path);
             using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
             connection.Open();
             using var context = new LedgerContext(connection);
@@ -46,7 +46,7 @@ public class StoreTests
     public void ImportAndManualEntryPreserveSourceQuantityAndQuotes()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var path = Path.GetTempFileName();
         try
         {
@@ -87,7 +87,7 @@ public class StoreTests
     public void ImportReadsFeesAndBackfillsMissingOnes()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var path = Path.GetTempFileName();
         try
         {
@@ -121,7 +121,7 @@ public class StoreTests
         try
         {
             var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
-            using (var db = new Store(path))
+            using (var db = TestServices.OpenStore(path))
             {
                 db.Save([trade], prices: new Dictionary<string, decimal> { ["ABC"] = 1 });
             }
@@ -151,7 +151,7 @@ public class StoreTests
     public void OversellingRollsBackEntireBatch()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
         db.Save([trade]);
         var before = db.Load();
@@ -164,7 +164,7 @@ public class StoreTests
     public void UpsertingQuotesAndCategoriesOnlyAuditsChanges()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var prices = new Dictionary<string, decimal> { ["ABC"] = 12.34567890123456789m };
         db.Save([], prices: prices);
         db.Save([], prices: prices);
@@ -204,7 +204,7 @@ public class StoreTests
     public void RemoveTradeById()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "手记");
         db.Save([trade]);
         db.Save([], remove: Assert.Single(db.Load()).Id);
@@ -215,7 +215,7 @@ public class StoreTests
     public void UndoKeepsManualEntriesAndClearPreservesQuotes()
     {
         using var ledger = new TempLedger();
-        using var db = new Store(ledger.FileName);
+        using var db = TestServices.OpenStore(ledger.FileName);
         var trade = new Trade(new DateOnly(2026, 1, 5), "Buy", "ABC", 1, 10, -1000, "", "JSON");
         db.Save([trade, trade, trade with { Source = "手记" }],
             prices: new Dictionary<string, decimal> { ["ABC"] = 10 });

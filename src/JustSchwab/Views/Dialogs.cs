@@ -48,7 +48,7 @@ internal partial class MainWindow
             }
             catch (Exception e)
             {
-                Log.Error("操作未完成：" + title, e);
+                _logger.LogFailure($"操作未完成：{title}", e);
                 err.Text = e.Message;
             }
         }, true));

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using JustSchwab.Models;
+using JustSchwab.Services;
 
 namespace JustSchwab.Views;
 
@@ -88,7 +89,7 @@ internal partial class MainWindow
                 }
                 catch (Exception ex)
                 {
-                    Services.Log.Error("无法保存分类：" + p.Symbol, ex);
+                    _logger.LogFailure($"无法保存分类：{p.Symbol}", ex);
                     await ShowMessageAsync("无法保存分类", ex.Message);
                 }
             };

@@ -14,6 +14,31 @@ public class ReportTests
     private static Trade Row(string action, long cents, decimal quantity = 0, string code = "ABC") =>
         new(Day, action, code, quantity, 0, cents, "", "CSV");
 
+    [Fact]
+    public void MonthlyProfitOffsetsPriorGainsOnSaleAndExcludesDeposits()
+    {
+        var february = Day.AddMonths(1);
+        Trade[] trades = [
+            Row("Wire Received", 10000), Row("Buy", -1000, 1),
+            Row("Wire Received", 5000) with { TradeDate = february },
+            Row("Cash Dividend", 100) with { TradeDate = february },
+            Row("Sell", 1300, 1) with { TradeDate = february }
+        ];
+        var rows = MonthlyReport.Build(trades, february, _ => _ => 12m);
+        Assert.Equal(2m, rows[2].UnrealizedChange);
+        Assert.Equal(2m, rows[2].TotalProfit);
+        Assert.Equal(4m, rows[1].RealizedTotal);
+        Assert.Equal(-2m, rows[1].UnrealizedChange);
+        Assert.Equal(2m, rows[1].TotalProfit);
+        Assert.Equal(0m, rows[0].UnrealizedChange);
+        Assert.Equal(4m, rows[0].TotalProfit);
+
+        var missing = MonthlyReport.Build(trades, february, _ => _ => null);
+        Assert.Null(missing[1].UnrealizedChange);
+        Assert.Null(missing[1].TotalProfit);
+        Assert.Equal(4m, missing[0].TotalProfit);
+    }
+
     /// <summary>平仓收益抵减回本价，账户盈亏扣除净入金。</summary>
     [Fact]
     public void PartialSaleReducesBreakEvenPrice()
@@ -110,7 +135,7 @@ public class ReportTests
     public void FailureReasonDoesNotEchoRawMessages()
     {
         var error = new HttpRequestException("Bearer sample", null, System.Net.HttpStatusCode.Forbidden);
-        Assert.Equal("HTTP 403", Log.GetErrorReason(error));
-        Assert.Equal("FormatException", Log.GetErrorReason(new FormatException("123.45")));
+        Assert.Equal("HTTP 403", LoggerExtensions.GetErrorReason(error));
+        Assert.Equal("FormatException", LoggerExtensions.GetErrorReason(new FormatException("123.45")));
     }
 }

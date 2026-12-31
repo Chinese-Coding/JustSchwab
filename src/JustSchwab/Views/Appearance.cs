@@ -5,6 +5,8 @@ using Avalonia.Data;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using JustSchwab.Services;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -162,11 +164,11 @@ internal partial class MainWindow
             try
             {
                 await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
-                Services.Log.Information("外观偏好已保存：" + theme.Key);
+                _logger.LogInformation("外观偏好已保存：{Theme}", theme.Key);
             }
             catch (Exception e)
             {
-                Services.Log.Error("无法保存外观偏好", e);
+                _logger.LogFailure("无法保存外观偏好", e);
                 await ShowMessageAsync("已切换，无法保存偏好", e.Message);
             }
         };

@@ -10,6 +10,7 @@ using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Services;
 using JustSchwab.ViewModels;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -20,6 +21,9 @@ namespace JustSchwab.Views;
 /// </summary>
 internal partial class MainWindow : Window
 {
+    private readonly ILogger<MainWindow> _logger;
+    private readonly QuoteUpdate _quoteUpdate;
+    private readonly HistoryFill _historyFill;
     private readonly Store _db;
     private readonly Func<DateOnly> _today;
 
@@ -128,7 +132,7 @@ internal partial class MainWindow : Window
             catch (Exception e)
             {
                 // 报价和估值按钮的标题可能是实际价格或金额。
-                Log.Error("操作未完成：" + (operation ?? title), e);
+                _logger.LogFailure($"操作未完成：{operation ?? title}", e);
                 await ShowMessageAsync("操作未完成", e.Message);
             }
         };
@@ -157,9 +161,13 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 构造界面：从上到下是标题栏、汇总卡片、页签和搜索、筛选栏、表格、分页、底部状态栏。
     /// </summary>
-    public MainWindow(Store store, bool? updateOnStartup = null, Func<DateOnly>? today = null,
+    public MainWindow(Store store, ILogger<MainWindow> logger, QuoteUpdate quoteUpdate, HistoryFill historyFill,
+        bool? updateOnStartup = null, Func<DateOnly>? today = null,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
     {
+        _logger = logger;
+        _quoteUpdate = quoteUpdate;
+        _historyFill = historyFill;
         _db = store;
         _today = today ?? Market.GetCurrentMarketDate;
         _history = history;
@@ -241,7 +249,6 @@ internal partial class MainWindow : Window
         _group.SelectionChanged += (_, _) => GoToFirstPage();
         _activity.SelectionChanged += (_, _) => GoToFirstPage();
         _merge.IsCheckedChanged += (_, _) => GoToFirstPage();
-        Closed += (_, _) => _db.Dispose();
         Reload();
     }
 
@@ -267,14 +274,12 @@ internal partial class MainWindow : Window
         _quoteTimes = _db.GetQuoteTimes();
         PopulateMonths();
         _summary.Children.Clear();
-        var summary = Portfolio.BuildSummary(_book, _prices, _today());
-        var missing = summary.Missing;
+        var (amountValue, profit, annualized, missing) = Portfolio.BuildSummary(_book, _prices, _today());
         var unknown = missing > 0 ? $"缺 {missing} 项报价" : _book.Issues.Count > 0 ? $"账本有 {_book.Issues.Count} 项待核对" : "";
-        Stat("账户估值", FormatAmount(summary.Value), hint: unknown);
-        Stat("累计总盈亏", FormatAmount(summary.Profit), true, hint: unknown);
-        var rate = summary.Annualized;
-        var noRate = unknown != "" ? unknown : rate == null ? "记录不足" : "";
-        Stat("年化收益率", rate?.ToString("P2") ?? "—", true, hint: noRate);
+        Stat("账户估值", FormatAmount(amountValue), hint: unknown);
+        Stat("累计总盈亏", FormatAmount(profit), true, hint: unknown);
+        var noRate = unknown != "" ? unknown : annualized == null ? "记录不足" : "";
+        Stat("年化收益率", annualized?.ToString("P2") ?? "—", true, hint: noRate);
         ToolTip.SetTip(_summary.Children[^1],
             $"资金加权年化收益率（XIRR）：按每笔出入金的日期和当前账户估值计算。首笔出入金不满 {Returns.MinimumDays} 天时不显示。");
         Stat("已实现交易盈亏", FormatAmount(_book.RealizedGain), true, false);
@@ -418,7 +423,7 @@ internal partial class MainWindow : Window
             0 => [180, 80, 74, 74, 74, 74, 74, 64, 74, 70, 74, 74, 74],
             1 => [230, 135, 135, 135, 135, 135],
             2 => [96, 198, 110, 78, 78, 92, 96, 220, 56],
-            _ => [120, 110, 130, 110, 120, 110, 80, 130, 90]
+            _ => [100, 96, 120, 96, 100, 130, 110, 100, 76, 120, 90]
         };
     }
 
@@ -604,8 +609,10 @@ internal partial class MainWindow : Window
             }
             default:
             {
-                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "月末现金", "手续费", "月末估值", "收益率");
+                Add("月份", "净入金", "已实现交易盈亏", "股息及其他", "已实现合计", "未实现盈亏变动", "当月总盈亏", "月末现金", "手续费", "月末估值", "收益率");
                 ToolTip.SetTip((Control)_content.Children[0],
+                    "总盈亏 = 期末估值 − 期初估值 − 净入金，全年行按全年计算。\n" +
+                    "未实现盈亏变动 = 总盈亏 − 已实现合计。\n" +
                     "收益率按资金加权计算，是这段时间的实际收益，不年化。本月和今年截至今天。");
                 foreach (var row in BuildMonthlyRows())
                 {
@@ -748,7 +755,7 @@ internal partial class MainWindow : Window
         // ProfitColumn：需要按盈亏着色的列。NumberColumn：需要右对齐的列。
         bool ProfitColumn(int i)
         {
-            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 4 or 8 };
+            return _page switch { 0 => i >= 8, 1 => i >= 3, 2 => false, _ => i is >= 2 and <= 6 or 10 };
         }
 
         bool NumberColumn(int i)

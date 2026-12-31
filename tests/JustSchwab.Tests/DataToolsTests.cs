@@ -6,6 +6,9 @@ using JustSchwab.Models;
 using JustSchwab.Services;
 using JustSchwab.Views;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace JustSchwab.Tests;
@@ -37,7 +40,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void DirectDatabaseEditsAreAuditedAndHistoryCannotBeRewritten()
     {
-        using var db = new Store(At("a.sqlite"));
+        using var db = TestServices.OpenStore(At("a.sqlite"));
         db.Save([Buy]);
         Sql("a.sqlite", "UPDATE trades SET cents=-900");
         var change = db.GetAuditEntries().First();
@@ -51,7 +54,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void ManualClosingPricesAuditOnlyActualChanges()
     {
-        using var db = new Store(At("closes.sqlite"));
+        using var db = TestServices.OpenStore(At("closes.sqlite"));
         var day = Buy.TradeDate;
         db.SaveCloses([("ABC", day, 10)], "手记");
         db.SaveCloses([("ABC", day, 10.00m)], "手记");
@@ -67,7 +70,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void ClosingPriceChangesApplyInOrderWithinOneBatch()
     {
-        using var db = new Store(At("batch.sqlite"));
+        using var db = TestServices.OpenStore(At("batch.sqlite"));
         var day = Buy.TradeDate;
         db.SaveCloses([("ABC", day, 10), ("ABC", day, 12), ("ABC", day, null), ("ABC", day, 15)], "手记");
         Assert.Equal(15m, db.GetClosingPrices()[("ABC", day)]);
@@ -78,7 +81,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void DownloadedClosingPricesAreNotAudited()
     {
-        using var db = new Store(At("download.sqlite"));
+        using var db = TestServices.OpenStore(At("download.sqlite"));
         var day = Buy.TradeDate;
         db.SaveCloses([("ABC", day, 10)], "Massive");
         db.SaveCloses([("ABC", day, 12)], "Massive");
@@ -89,7 +92,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void UnchangedQuoteIsNotAuditedAgain()
     {
-        using var db = new Store(At("ledger.sqlite"));
+        using var db = TestServices.OpenStore(At("ledger.sqlite"));
         const string RefreshedTime = "2026-01-02 12:00:00.000Z";
         db.Save([], prices: new() { ["ABC"] = 1 });
         db.Save([], prices: new() { ["ABC"] = 1 }, timestamps: new() { ["ABC"] = RefreshedTime });
@@ -106,7 +109,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void ClearBacksUpFirstKeepsSettingsAndCanBeRestored()
     {
-        using var db = new Store(At("a.sqlite"));
+        using var db = TestServices.OpenStore(At("a.sqlite"));
         db.Save([Buy], prices: new Dictionary<string, decimal> { ["ABC"] = 12 });
         db.SetCategory("ABC", "基金");
         var before = db.Load();
@@ -127,11 +130,11 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void ExportMovesLedgerAndHistoryToAnotherComputerWithoutDuplicates()
     {
-        using var source = new Store(At("a.sqlite"));
+        using var source = TestServices.OpenStore(At("a.sqlite"));
         source.Save([Buy]);
         source.SetCategory("ABC", "基金");
         source.Export(At("export.sqlite"));
-        using var target = new Store(At("b.sqlite"));
+        using var target = TestServices.OpenStore(At("b.sqlite"));
 
         target.Restore(At("export.sqlite"));
         target.Restore(At("export.sqlite"));
@@ -147,7 +150,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void UndoImportRemovesOnlyTheLatestBatch()
     {
-        using var db = new Store(At("a.sqlite"));
+        using var db = TestServices.OpenStore(At("a.sqlite"));
         var imported = Buy with { Source = "CSV" };
         db.Save([imported]);
         Sql("a.sqlite", "UPDATE trades SET insert_time=strftime('%Y-%m-%d %H:%M:%fZ',insert_time,'-60 seconds')");
@@ -167,7 +170,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void UndoImportIsRejectedWhenLaterTradesDependOnIt()
     {
-        using var db = new Store(At("a.sqlite"));
+        using var db = TestServices.OpenStore(At("a.sqlite"));
         db.Save([Buy with { Source = "CSV" }]);
         db.Save([Buy with { Action = "Sell", NetAmountInCents = 1000 }]);
         var before = db.Load();
@@ -182,7 +185,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void RestoreRejectsOtherFilesAndKeepsLedger()
     {
-        using var db = new Store(At("a.sqlite"));
+        using var db = TestServices.OpenStore(At("a.sqlite"));
         db.Save([Buy]);
         var before = db.Load();
         File.WriteAllText(At("text.sqlite"), "not a database");
@@ -207,8 +210,8 @@ public sealed class DataToolsTests : IDisposable
             File.WriteAllText(At(name), "");
         }
 
-        using (var first = Log.Create(_folder))
-        using (var second = Log.Create(_folder))
+        using (var first = Program.CreateLogger(_folder))
+        using (var second = Program.CreateLogger(_folder))
         {
             first.Information("first-line");
             second.Information("second-line");
@@ -223,11 +226,33 @@ public sealed class DataToolsTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ServicesCreateWindowAndLogOnlySafeFailureDetails()
+    {
+        var path = At("ledger.sqlite");
+        using (var services = Program.BuildServices(path, _folder))
+        {
+            Assert.False(File.Exists(path));
+            var window = services.GetRequiredService<MainWindow>();
+            services.GetRequiredService<Store>().Save([Buy]);
+            var logger = services.GetRequiredService<ILogger<MainWindow>>();
+            logger.LogFailure("查询失败", new HttpRequestException("private-input", null, System.Net.HttpStatusCode.Forbidden));
+            window.Close();
+        }
+
+        var file = Assert.Single(Directory.GetFiles(_folder, "*.log"));
+        var text = File.ReadAllText(file);
+        Assert.Contains("账本已保存", text);
+        Assert.Contains("查询失败 (HTTP 403)", text);
+        Assert.DoesNotContain("private-input", text);
+        using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [AvaloniaFact]
     public void FolderActionsAreAvailableWithAndWithoutALoadedLedger()
     {
         var path = At("ledger.sqlite");
-        using var store = new Store(path);
-        var main = new MainWindow(store, false);
+        using var store = TestServices.OpenStore(path);
+        var main = TestServices.CreateWindow(store);
         main.Show();
         var button = main.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "DataMenu");
         var menu = Assert.IsType<MenuFlyout>(button.Flyout);
@@ -236,7 +261,7 @@ public sealed class DataToolsTests : IDisposable
         Assert.Contains(AppFolders.LogsLabel, items);
         main.Close();
 
-        var warning = AppFolders.CreateIncompatibleLedgerWindow(path);
+        var warning = AppFolders.CreateIncompatibleLedgerWindow(path, NullLogger.Instance);
         warning.Show();
         var controls = warning.GetLogicalDescendants().ToList();
         Assert.Contains(controls.OfType<SelectableTextBlock>(), text => text.Text == path);
@@ -249,9 +274,9 @@ public sealed class DataToolsTests : IDisposable
     [AvaloniaFact]
     public void ClearAndAuditDialogsOpen()
     {
-        var store = new Store(At("ledger.sqlite"));
+        using var store = TestServices.OpenStore(At("ledger.sqlite"));
         store.Save([Buy]);
-        var window = new MainWindow(store, false);
+        var window = TestServices.CreateWindow(store);
         window.Show();
 
         _ = window.ClearTradesAsync();
@@ -266,12 +291,13 @@ public sealed class DataToolsTests : IDisposable
         audit.Close(false);
 
         store.Save([Buy with { Source = "CSV" }]);
-        var reopened = new MainWindow(store, false);
+        var reopened = TestServices.CreateWindow(store);
         reopened.Show();
         _ = reopened.UndoImportAsync();
         var undo = Assert.Single(reopened.OwnedWindows);
         Assert.Equal("确认撤销导入", undo.Title);
         undo.Close(false);
+        reopened.Close();
         Assert.Equal(2, store.Load().Count);
         window.Close();
     }
@@ -280,7 +306,7 @@ public sealed class DataToolsTests : IDisposable
     public void SchemaSetsVersionAndNewerVersionsAreNeverOverwritten()
     {
         var path = At("version.sqlite");
-        using (var store = new Store(path))
+        using (var store = TestServices.OpenStore(path))
         {
             store.Save([Buy]);
         }
@@ -292,7 +318,7 @@ public sealed class DataToolsTests : IDisposable
         Assert.Equal((long)Store.SchemaVersion, command.ExecuteScalar());
         var future = Store.SchemaVersion + 1;
         Sql("version.sqlite", $"PRAGMA user_version = {future}");
-        Assert.Throws<InvalidDataException>(() => new Store(path));
+        Assert.Throws<InvalidDataException>(() => TestServices.OpenStore(path));
         Assert.Throws<InvalidDataException>(() => Store.Inspect(path));
         Assert.Equal((long)future, command.ExecuteScalar());
     }
@@ -305,7 +331,7 @@ public sealed class DataToolsTests : IDisposable
         Sql("old.sqlite", $"PRAGMA user_version = {version}");
         var path = At("old.sqlite");
         var bytes = File.ReadAllBytes(path);
-        Assert.Throws<InvalidDataException>(() => new Store(path));
+        Assert.Throws<InvalidDataException>(() => TestServices.OpenStore(path));
         Assert.Throws<InvalidDataException>(() => Store.Inspect(path));
         Assert.Equal(bytes, File.ReadAllBytes(path));
     }
@@ -313,13 +339,13 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void IncompatibleLedgerCannotBeOpenedOrRestoredAndIsNotChanged()
     {
-        using var current = new Store(At("current.sqlite"));
+        using var current = TestServices.OpenStore(At("current.sqlite"));
         current.Save([Buy]);
         var original = current.Load();
         Sql("legacy.sqlite", "CREATE TABLE trades(id INTEGER PRIMARY KEY, added_utc TEXT)");
         var path = At("legacy.sqlite");
         var bytes = File.ReadAllBytes(path);
-        Assert.Throws<InvalidDataException>(() => new Store(path));
+        Assert.Throws<InvalidDataException>(() => TestServices.OpenStore(path));
         Assert.Throws<InvalidDataException>(() => current.Restore(path));
         Assert.Equal(bytes, File.ReadAllBytes(path));
         Assert.Equal(original, current.Load());
@@ -329,7 +355,7 @@ public sealed class DataToolsTests : IDisposable
     [Fact]
     public void WritesPreserveInsertionTimeAndSeparateMarketTime()
     {
-        using var db = new Store(At("times.sqlite"));
+        using var db = TestServices.OpenStore(At("times.sqlite"));
         db.Save([Buy], prices: new() { ["ABC"] = 10 });
         db.SetCategory("ABC", "基金");
         db.SaveCloses([("ABC", Buy.TradeDate, 10)], "手记");

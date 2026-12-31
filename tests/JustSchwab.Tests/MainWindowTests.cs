@@ -62,23 +62,24 @@ public class MainWindowTests
     private sealed class Screen : IDisposable
     {
         private readonly TempLedger _ledger = new();
+        private readonly Store _store;
         public readonly MainWindow Window;
 
         public Screen(bool empty = false, Dictionary<string, decimal>? prices = null,
             Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
         {
-            var store = new Store(_ledger.FileName);
+            _store = TestServices.OpenStore(_ledger.FileName);
             if (!empty)
             {
-                store.Save(Sample());
+                _store.Save(Sample());
             }
 
             if (prices != null)
             {
-                store.Save([], prices: prices);
+                _store.Save([], prices: prices);
             }
 
-            Window = new MainWindow(store, false, () => new DateOnly(2026, 12, 29), history);
+            Window = TestServices.CreateWindow(_store, () => new DateOnly(2026, 12, 29), history);
             Window.Show();
             Window.UpdateLayout();
         }
@@ -114,6 +115,7 @@ public class MainWindowTests
         public void Dispose()
         {
             Window.Close();
+            _store.Dispose();
             _ledger.Dispose();
         }
     }
@@ -196,14 +198,20 @@ public class MainWindowTests
 
         screen.Click("月度汇总");
         // 第 1 行是全年，第 13 行是 1 月。
-        Assert.Equal("缺 3 项价格", Cell(13, 7));
-        Assert.Equal("—", Cell(13, 8));
+        Assert.Equal("未实现盈亏变动", Cell(0, 5));
+        Assert.Equal("当月总盈亏", Cell(0, 6));
+        Assert.Equal("—", Cell(13, 5));
+        Assert.Equal("—", Cell(13, 6));
+        Assert.Equal("缺 3 项价格", Cell(13, 9));
+        Assert.Equal("—", Cell(13, 10));
         screen.Click("补齐历史价格");
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(["SPY", "ABC", "O:ABC260116P00040000", "XYZ"], asked.OrderBy(t => t != "SPY").ThenBy(t => t));
-        Assert.NotEqual("—", Cell(13, 8));
-        Assert.NotEqual("—", Cell(1, 8));
+        Assert.NotEqual("—", Cell(13, 5));
+        Assert.NotEqual("—", Cell(13, 6));
+        Assert.NotEqual("—", Cell(13, 10));
+        Assert.NotEqual("—", Cell(1, 10));
         Assert.Equal("2026 全年", Cell(1, 0));
     }
 
@@ -288,13 +296,13 @@ public class MainWindowTests
     public void ReinvestedDividendAndTaxShowAsOneRowUntilToggledOff()
     {
         using var ledger = new TempLedger();
-        var store = new Store(ledger.FileName);
+        using var store = TestServices.OpenStore(ledger.FileName);
         var day = new DateOnly(2026, 1, 5);
         store.Save([
             new Trade(day, "Reinvest Dividend", "ABC", 0, 0, 1000, "", "CSV"),
             new Trade(day, "NRA Tax Adj", "ABC", 0, 0, -100, "", "CSV")
         ]);
-        var window = new MainWindow(store, false);
+        var window = TestServices.CreateWindow(store);
         window.Show();
         try
         {

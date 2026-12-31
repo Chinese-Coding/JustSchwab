@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using JustSchwab.Models;
 using JustSchwab.Services;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Views;
 
@@ -55,7 +56,7 @@ internal partial class MainWindow
         var queries = wanted.FindAll(w => w.Ticker != null);
         if (queries.Count == 0)
         {
-            Log.Information($"补齐历史价格：没有可自动查询的代码，{wanted.Count} 个代码需要手填");
+            _logger.LogInformation("补齐历史价格：没有可自动查询的代码，{Count} 个代码需要手填", wanted.Count);
             _fillStatus.Text = wanted.Count == 0 ? "没有缺少的历史价格" : "缺少的价格需要手填";
             return;
         }
@@ -72,7 +73,7 @@ internal partial class MainWindow
         {
             _fillStatus.Text = "正在查询交易日…";
             // 测试用的假数据不需要限速。
-            var result = await HistoryFill.FillAsync(
+            var result = await _historyFill.FillAsync(
                 _db, queries, fetch, _history == null ? RequestGap : TimeSpan.Zero,
                 () => _closed,
                 (code, number) => _fillStatus.Text = $"正在查询 {code}（{number}/{queries.Count}）"
@@ -103,7 +104,7 @@ internal partial class MainWindow
     private void ShowFillResult(FillResult result)
     {
         var left = HistoryFill.CountMissingPrices(_rows, _today(), CreatePriceLookup);
-        Log.Information($"历史价格还缺 {left} 个");
+        _logger.LogInformation("历史价格还缺 {Count} 个", left);
         _fillStatus.Text = $"补齐 {result.Filled} 个价格"
                            + (left > 0 ? $"，还缺 {left} 个，点“月末估值”列手填" : "")
                            + (result.Failed.Count > 0 ? $"；{result.Failed.Count} 个代码查询失败" : "");
@@ -167,7 +168,8 @@ internal partial class MainWindow
 
             table.Add(
             [
-                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal), FormatAmount(row.Cash),
+                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal),
+                FormatAmount(row.UnrealizedChange), FormatAmount(row.TotalProfit), FormatAmount(row.Cash),
                 FormatAmount(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
             ]);
         }

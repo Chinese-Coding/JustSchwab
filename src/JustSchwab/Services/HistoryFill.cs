@@ -1,6 +1,7 @@
 using JustSchwab.Data;
 using JustSchwab.Models;
 using JustSchwab.Utilities;
+using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Services;
 
@@ -22,7 +23,7 @@ internal record FillResult(int Filled, List<string> Failed);
 /// <summary>
 /// 补齐过去各月末的收盘价：找出缺哪些、查询、保存。不涉及界面。
 /// </summary>
-internal static class HistoryFill
+internal sealed class HistoryFill(ILogger<HistoryFill> logger)
 {
     /// <summary>查询起点比最早的月末提前几天，避免月末是周末或节假日时漏掉最后一个交易日。</summary>
     private const int LookbackDays = 10;
@@ -73,8 +74,9 @@ internal static class HistoryFill
     }
 
     /// <summary>保留手工编辑过的价格，空白表示删除。未修改的价格保留原来源。</summary>
-    public static List<(string, DateOnly, decimal?)> GetPriceChanges(DateOnly end,
-        IReadOnlyDictionary<string, string?> inputs, Func<string, decimal?> saved)
+    public static List<(string, DateOnly, decimal?)> GetPriceChanges(
+        DateOnly end, IReadOnlyDictionary<string, string?> inputs, Func<string, decimal?> saved
+    )
     {
         var changes = new List<(string, DateOnly, decimal?)>();
         foreach (var (code, text) in inputs)
@@ -100,7 +102,7 @@ internal static class HistoryFill
     /// <param name="cancelled">返回 true 时尽快停止。</param>
     /// <param name="progress">报告正在查的代码和序号（从 1 开始）。</param>
     /// <returns>保存的价格个数和失败的代码。</returns>
-    public static async Task<FillResult> FillAsync(
+    public async Task<FillResult> FillAsync(
         Store store,
         IReadOnlyList<MissingClose> queries,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>> fetch,
@@ -113,12 +115,12 @@ internal static class HistoryFill
         var filled = 0;
         var from = queries.Min(q => q.MonthEnds.Min()).AddDays(-LookbackDays);
         var to = queries.Max(q => q.MonthEnds.Max());
-        Log.Information($"开始补齐历史价格：{queries.Count} 个代码，{from:yyyy-MM-dd} 至 {to:yyyy-MM-dd}");
+        logger.LogInformation("开始补齐历史价格：{Count} 个代码，{From:yyyy-MM-dd} 至 {To:yyyy-MM-dd}", queries.Count, from, to);
 
         // SPY 每个交易日都有成交，用它确定各月最后一个交易日，不用自己维护节假日表。
         var calendar = await fetch("SPY", from, to);
         var tradingDays = calendar.Keys;
-        Log.Information($"SPY 交易日查询完成：{tradingDays.Count} 天");
+        logger.LogInformation("SPY 交易日查询完成：{Days} 天", tradingDays.Count);
         var lastDays = new Dictionary<DateOnly, DateOnly>();
         foreach (var day in tradingDays.Order())
         {
@@ -140,7 +142,7 @@ internal static class HistoryFill
                 var firstDay = monthEnds.Min().AddDays(-LookbackDays);
                 var lastDate = monthEnds.Max();
                 var bars = await fetch(ticker!, firstDay, lastDate);
-                Log.Information($"历史日线查询完成：{code}，{bars.Count} 天");
+                logger.LogInformation("历史日线查询完成：{Symbol}，{Days} 天", code, bars.Count);
                 if (cancelled())
                 {
                     break;
@@ -157,16 +159,18 @@ internal static class HistoryFill
 
                 store.SaveCloses(found, "Massive");
                 filled += found.Count;
-                Log.Information($"历史价格保存完成：{code}，需要 {monthEnds.Count} 个，查到 {found.Count} 个");
+                logger.LogInformation("历史价格保存完成：{Symbol}，需要 {Required} 个，查到 {Found} 个",
+                    code, monthEnds.Count, found.Count);
             }
             catch (Exception e)
             {
-                Log.Error("历史价格补齐失败：" + code, e);
+                logger.LogFailure($"历史价格补齐失败：{code}", e);
                 failed.Add(code + "  " + e.Message);
             }
         }
 
-        Log.Information($"补齐历史价格{(cancelled() ? "中止" : "结束")}：保存 {filled} 个价格，{failed.Count} 个代码失败");
+        logger.LogInformation("补齐历史价格{Status}：保存 {Filled} 个价格，{Failed} 个代码失败",
+            cancelled() ? "中止" : "结束", filled, failed.Count);
         return new FillResult(filled, failed);
     }
 }

@@ -64,9 +64,7 @@ internal static class Returns
         return length <= 0 ? null : Solve(moves, end, length, endValue);
     }
 
-    /// <summary>
-    /// 求使各笔资金终值之和等于估值的收益率。年化按一年折算，区间收益按整个区间折算。
-    /// </summary>
+    /// <summary>求使各笔资金终值之和等于估值的收益率。年化按一年折算，区间收益按整个区间折算。</summary>
     private static double? Solve(List<Move> moves, DateOnly end, double daysPerPeriod, decimal value)
     {
         var flows = new List<(double Time, double Amount)>();
