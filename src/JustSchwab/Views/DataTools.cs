@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using JustSchwab.Data;
 using JustSchwab.Services;
 
@@ -9,6 +10,9 @@ namespace JustSchwab.Views;
 /// <summary>主窗口的账本维护操作。</summary>
 internal partial class MainWindow
 {
+    private readonly AutomaticBackup? _backup;
+    private readonly TextBlock _backupWarning = CreateLabel("自动备份失败，请查看“数据 → 自动备份”", 12);
+    private static readonly FilePickerFileType RestoreType = new("JustSchwab 备份") { Patterns = ["*.sqlite", "*.jsbak"] };
     private static readonly FilePickerFileType BackupType = new("JustSchwab 备份") { Patterns = ["*.sqlite"] };
 
     /// <summary>
@@ -19,6 +23,7 @@ internal partial class MainWindow
         var button = CreateTaskButton("数据 ▾", () => Task.CompletedTask);
         button.Name = "DataMenu";
         var menu = new MenuFlyout();
+        Item("自动备份…", ShowBackupSettingsAsync);
         Item("导出备份…", ExportBackupAsync);
         Item("从备份恢复…", RestoreBackupAsync);
         Item("操作记录", ShowAuditAsync);
@@ -50,6 +55,58 @@ internal partial class MainWindow
         }
     }
 
+    /// <summary>备份中断时在主窗口提示，具体原因在自动备份窗口显示。</summary>
+    private void ShowBackupStatus(string message, bool failed)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            _backupWarning.IsVisible = failed;
+            ToolTip.SetTip(_backupWarning, message);
+        });
+    }
+
+    /// <summary>主机使用系统 SSH 配置，桌面端不收集服务器密码或私钥。</summary>
+    internal async Task ShowBackupSettingsAsync()
+    {
+        if (_backup == null)
+        {
+            return;
+        }
+
+        var host = new TextBox { Text = _backup.Host, Watermark = "例如 schwab-backup，留空关闭" };
+        var status = CreateWrappedText(_backup.Status);
+        var upload = CreateTaskButton("立即备份", () => _backup.CheckAsync(force: true));
+        upload.IsEnabled = _backup.Host.Length > 0;
+        host.TextChanged += (_, _) => upload.IsEnabled = _backup.Host.Length > 0 && host.Text?.Trim() == _backup.Host;
+        var body = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                CreateWrappedText("SSH 主机别名（SFTP）"),
+                host,
+                CreateWrappedText("请先配置 OpenSSH 免交互登录，确认主机指纹，并在远端登录目录创建 justschwab 文件夹。" +
+                    "保存后自动上传，账本更新后和每 5 分钟检查一次。"),
+                CreateWrappedText($"首次启用后，请将账本目录里的 {BackupArchive.KeyName} 另存到安全位置。" +
+                    "丢失密钥将无法恢复。远端历史版本需自行清理。"),
+                status, upload
+            }
+        };
+        _backup.StatusChanged += UpdateStatus;
+        try
+        {
+            await ShowDialogAsync("自动备份", body, "保存", () => _backup.Configure(host.Text?.Trim() ?? ""));
+        }
+        finally
+        {
+            _backup.StatusChanged -= UpdateStatus;
+        }
+
+        return;
+
+        void UpdateStatus(string message, bool failed) => Dispatcher.UIThread.Post(() => status.Text = message);
+    }
+
     /// <summary>选择导出位置并保存账本备份。</summary>
     private async Task ExportBackupAsync()
     {
@@ -75,13 +132,26 @@ internal partial class MainWindow
     private async Task RestoreBackupAsync()
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            { Title = "从备份恢复", FileTypeFilter = [BackupType] });
+            { Title = "从备份恢复", FileTypeFilter = [RestoreType] });
         if (files.Count == 0)
         {
             return;
         }
 
         var path = files[0].TryGetLocalPath() ?? throw new Exception("请选择本地文件");
+        if (!path.EndsWith(".jsbak", StringComparison.OrdinalIgnoreCase))
+        {
+            await ConfirmRestoreAsync(path);
+            return;
+        }
+
+        var archive = _backup?.Archive ?? throw new InvalidOperationException("自动备份服务不可用");
+        await archive.WithDecryptedSnapshotAsync(path, ConfirmRestoreAsync);
+    }
+
+    /// <summary>普通导出与已解密快照共用检查和恢复确认。</summary>
+    private async Task ConfirmRestoreAsync(string path)
+    {
         var count = Store.Inspect(path);
         await ShowDialogAsync("确认恢复",
             CreateWrappedText($"当前 {_rows.Count} 笔交易将替换为备份中的 {count} 笔，报价和分类一并替换。\n" +

@@ -107,6 +107,7 @@ internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) :
         services.AddSingleton(provider => new Store(file, provider.GetRequiredService<ILogger<Store>>()));
         services.AddSingleton<QuoteUpdate>();
         services.AddSingleton<HistoryFill>();
+        services.AddSingleton<AutomaticBackup>();
         services.AddSingleton<MainWindow>();
         return services.BuildServiceProvider();
     }

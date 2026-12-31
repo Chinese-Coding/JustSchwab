@@ -163,12 +163,14 @@ internal partial class MainWindow : Window
     /// </summary>
     public MainWindow(Store store, ILogger<MainWindow> logger, QuoteUpdate quoteUpdate, HistoryFill historyFill,
         bool? updateOnStartup = null, Func<DateOnly>? today = null,
-        Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null)
+        Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null,
+        AutomaticBackup? backup = null)
     {
         _logger = logger;
         _quoteUpdate = quoteUpdate;
         _historyFill = historyFill;
         _db = store;
+        _backup = backup;
         _today = today ?? Market.GetCurrentMarketDate;
         _history = history;
         _content.Name = "LedgerTable";
@@ -272,6 +274,7 @@ internal partial class MainWindow : Window
         _closes = _db.GetClosingPrices();
         _db.ApplyCategories(_book);
         _quoteTimes = _db.GetQuoteTimes();
+        _backup?.RequestCheck();
         PopulateMonths();
         _summary.Children.Clear();
         var (amountValue, profit, annualized, missing) = Portfolio.BuildSummary(_book, _prices, _today());

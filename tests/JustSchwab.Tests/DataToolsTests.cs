@@ -247,6 +247,24 @@ public sealed class DataToolsTests : IDisposable
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
+    /// <summary>默认不启用云端备份，打开后取消不会创建密钥或启动上传。</summary>
+    [AvaloniaFact]
+    public void BackupDialogDefaultsToDisabled()
+    {
+        using var services = Program.BuildServices(At("ledger.sqlite"), _folder);
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        _ = window.ShowBackupSettingsAsync();
+        var dialog = Assert.Single(window.OwnedWindows);
+        Assert.Equal("自动备份", dialog.Title);
+        var controls = dialog.GetLogicalDescendants().ToList();
+        var upload = Assert.Single(controls.OfType<Button>(), b => b.Content as string == "立即备份");
+        Assert.False(upload.IsEnabled);
+        dialog.Close(false);
+        window.Close();
+        Assert.False(File.Exists(At(BackupArchive.KeyName)));
+    }
+
     [AvaloniaFact]
     public void FolderActionsAreAvailableWithAndWithoutALoadedLedger()
     {

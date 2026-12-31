@@ -54,11 +54,19 @@ internal partial class MainWindow
         var controls = CreateRowPanel(CreateThemePicker(), auto, _refresh);
         controls.Margin = new Thickness(12, 0, 0, 0);
         Dock(footer, controls, Avalonia.Controls.Dock.Right);
+        _backupWarning.Foreground = Loss;
+        _backupWarning.IsVisible = false;
+        if (_backup != null)
+        {
+            _backup.StatusChanged += ShowBackupStatus;
+            Closed += (_, _) => _backup.StatusChanged -= ShowBackupStatus;
+        }
+
         footer.Children.Add(new StackPanel
         {
             Spacing = 2,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Children = { _status, _quoteStatus }
+            Children = { _status, _quoteStatus, _backupWarning }
         });
         Dock(root, footer, Avalonia.Controls.Dock.Bottom);
         Closed += (_, _) => _closed = true;
