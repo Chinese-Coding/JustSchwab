@@ -44,8 +44,10 @@ internal sealed record BackupSettings
             throw new ArgumentException("备份间隔须为 1 至 10080 分钟。");
         }
 
-        if (ChangeDelaySeconds is < 0 or > 3600 || TimeoutSeconds is < 1 or > 3600 ||
-            ExitTimeoutSeconds is < 1 or > 300)
+        if (ChangeDelaySeconds is < 0 or > 3600
+            || TimeoutSeconds is < 1 or > 3600
+            || ExitTimeoutSeconds is < 1 or > 300
+           )
         {
             throw new ArgumentException("合并等待须为 0–3600 秒，上传超时 1–3600 秒，退出超时 1–300 秒。");
         }

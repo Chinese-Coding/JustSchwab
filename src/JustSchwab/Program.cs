@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using JustSchwab.Data;
+using JustSchwab.Migrations;
 using JustSchwab.Services;
 using JustSchwab.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,7 +109,12 @@ internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger, S
         services.AddSingleton(provider => new Store(file, provider.GetRequiredService<ILogger<Store>>()));
         services.AddSingleton<QuoteUpdate>();
         services.AddSingleton<HistoryFill>();
-        services.AddSingleton(new SettingsService(Path.GetDirectoryName(Path.GetFullPath(file))!));
+        services.AddSingleton(provider =>
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(file))!;
+            var error = MigrationRunner.Run(folder, provider.GetRequiredService<ILogger<Program>>());
+            return new SettingsService(folder, error);
+        });
         services.AddSingleton<AutomaticBackup>();
         services.AddSingleton<MainWindow>();
         return services.BuildServiceProvider();

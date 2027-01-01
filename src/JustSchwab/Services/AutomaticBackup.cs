@@ -17,6 +17,8 @@ internal sealed class AutomaticBackup : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private Task _running = Task.CompletedTask;
     private bool _disposed;
+
+
     public BackupArchive Archive { get; }
     public BackupSettings Options => _settings.Current.Backup;
     public string Host => Options.Host;
@@ -48,8 +50,12 @@ internal sealed class AutomaticBackup : IDisposable
     }
 
     /// <summary>仅在用户明确配置过主机的账本目录中启动自动备份。</summary>
-    public AutomaticBackup(Store store, ILogger<AutomaticBackup> logger,
-        Func<string, string, CancellationToken, Task>? sendAsync = null, SettingsService? settings = null)
+    public AutomaticBackup(
+        Store store,
+        ILogger<AutomaticBackup> logger,
+        Func<string, string, CancellationToken, Task>? sendAsync = null,
+        SettingsService? settings = null
+    )
     {
         _store = store;
         _logger = logger;
@@ -109,8 +115,11 @@ internal sealed class AutomaticBackup : IDisposable
     private void Schedule(bool firstCheck)
     {
         _change = null;
-        _periodic = !Options.Enabled ? null : firstCheck
-            ? DateTime.UtcNow.AddSeconds(5) : DateTime.UtcNow.AddMinutes(Options.IntervalMinutes);
+        _periodic = !Options.Enabled
+            ? null
+            : firstCheck
+                ? DateTime.UtcNow.AddSeconds(5)
+                : DateTime.UtcNow.AddMinutes(Options.IntervalMinutes);
         ArmTimer();
         SetStatus(Options.Enabled ? "等待下次检查" : "未启用");
     }
@@ -119,7 +128,7 @@ internal sealed class AutomaticBackup : IDisposable
     {
         lock (_gate)
         {
-            if (Options.Enabled && Options.OnChange && !_disposed)
+            if (Options is { Enabled: true, OnChange: true } && !_disposed)
             {
                 _change = DateTime.UtcNow.AddSeconds(Options.ChangeDelaySeconds);
                 ArmTimer();
@@ -199,7 +208,7 @@ internal sealed class AutomaticBackup : IDisposable
                 File.Delete(path);
                 var digest = Convert.ToHexString(HMACSHA256.HashData(key, data));
                 var receipt = Host + " " + digest;
-                if (!force && File.Exists(_receipt) && File.ReadAllText(_receipt) == receipt)
+                if (!force && File.Exists(_receipt) && await File.ReadAllTextAsync(_receipt, timeout.Token) == receipt)
                 {
                     SetStatus($"账本未变化，上次上传 {File.GetLastWriteTime(_receipt):yyyy-MM-dd HH:mm:ss}");
                     return;
@@ -248,7 +257,7 @@ internal sealed class AutomaticBackup : IDisposable
 
         _shutdown.CancelAfter(TimeSpan.FromSeconds(Options.ExitTimeoutSeconds));
         _running.GetAwaiter().GetResult();
-        if (Options.Enabled && Options.OnExit && !_shutdown.IsCancellationRequested)
+        if (Options is { Enabled: true, OnExit: true } && !_shutdown.IsCancellationRequested)
         {
             Task.Run(() => UploadAsync(false)).GetAwaiter().GetResult();
         }

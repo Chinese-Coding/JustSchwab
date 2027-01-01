@@ -9,7 +9,8 @@ internal static class SftpUpload
     public static void ValidateHost(string host)
     {
         if (host.Length == 0 || !char.IsAsciiLetterOrDigit(host[0]) ||
-            host.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
+            host.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))
+           )
         {
             throw new ArgumentException("请输入 SSH 主机别名，例如 schwab-backup。");
         }
@@ -47,9 +48,12 @@ internal static class SftpUpload
     }
 
     /// <summary>批处理只包含固定的相对路径和程序生成的文件名，失败时保留已有版本。</summary>
-    internal static async Task RunAsync(ProcessStartInfo start, string folder, CancellationToken token, bool probe = false)
+    internal static async Task RunAsync(
+        ProcessStartInfo start, string folder, CancellationToken token, bool probe = false
+    )
     {
-        var name = probe ? $"JustSchwab-test-{Guid.NewGuid():N}.tmp"
+        var name = probe
+            ? $"JustSchwab-test-{Guid.NewGuid():N}.tmp"
             : $"JustSchwab-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.jsbak";
         if (probe)
         {
@@ -92,10 +96,9 @@ internal static class SftpUpload
         }
     }
 
-    // 只返回固定提示，避免将用户名、地址、路径或服务端原始输出写入日志。
+    /// <summary> 解析错误原因. 只返回固定提示，避免将用户名、地址、路径或服务端原始输出写入日志。</summary>
     internal static string DescribeError(string error, string output)
     {
-        bool Has(string value) => error.Contains(value, StringComparison.OrdinalIgnoreCase);
         if (Has("host key verification failed") || Has("host identification has changed"))
         {
             return "服务器指纹未知或已变更，请核实指纹并检查 known_hosts。";
@@ -147,6 +150,7 @@ internal static class SftpUpload
         }
 
         return "请检查 SSH 连接、SFTP 服务和 justschwab 目录权限。";
+        bool Has(string value) => error.Contains(value, StringComparison.OrdinalIgnoreCase);
     }
 }
 

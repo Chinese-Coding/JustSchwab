@@ -11,59 +11,43 @@ internal sealed class SettingsService
     public string? Error { get; }
     public string ReceiptPath { get; }
 
-    public SettingsService(string folder)
+    internal const string FileName = "config.toml";
+    internal static string GetReceiptPath(string folder) => Path.Combine(folder, "state", "backup.receipt");
+
+    public SettingsService(string folder, string? startupError = null)
     {
-        _path = Path.Combine(folder, "config.toml");
-        ReceiptPath = Path.Combine(folder, "state", "backup.receipt");
+        _path = Path.Combine(folder, FileName);
+        ReceiptPath = GetReceiptPath(folder);
+        if (startupError != null)
+        {
+            Error = startupError;
+            return;
+        }
+
         try
         {
             if (File.Exists(_path))
             {
                 _original = File.ReadAllText(_path);
-                var settings = TomlSerializer.Deserialize(_original, SettingsContext.Default.AppSettings)
-                    ?? throw new InvalidDataException("配置为空。");
-                Validate(settings);
-                Current = settings;
+                Current = Parse(_original);
             }
             else
             {
-                var theme = ReadLegacy("appearance.txt").ToLowerInvariant();
-                var host = ReadLegacy("backup.host");
-                Save(new AppSettings
-                {
-                    Appearance = new() { Theme = theme is "light" or "dark" ? theme : "system" },
-                    Quotes = new() { Offline = File.Exists(Path.Combine(folder, "quotes.offline")) },
-                    Backup = new() { Host = host, Enabled = host.Length > 0 }
-                });
-                foreach (var name in new[] { "appearance.txt", "quotes.offline", "backup.host" })
-                {
-                    var source = Path.Combine(folder, name);
-                    if (File.Exists(source))
-                    {
-                        var legacy = Directory.CreateDirectory(Path.Combine(folder, "state", "legacy"));
-                        File.Move(source, Path.Combine(legacy.FullName, name), true);
-                    }
-                }
-            }
-
-            var receipt = Path.Combine(folder, "backup.receipt");
-            if (File.Exists(receipt) && !File.Exists(ReceiptPath))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(ReceiptPath)!);
-                File.Move(receipt, ReceiptPath);
+                Save(new AppSettings());
             }
         }
         catch (Exception e)
         {
-            Current = new();
-            Error = $"无法加载 config.toml 或迁移旧设置。请检查账本目录并重启，当前暂停自动备份和设置保存。\n{e.Message}";
+            Error = $"无法加载 config.toml。请检查账本目录并重启，当前暂停自动备份和设置保存。\n{e.Message}";
         }
+    }
 
-        string ReadLegacy(string name)
-        {
-            var path = Path.Combine(folder, name);
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
-        }
+    internal static AppSettings Parse(string text)
+    {
+        var settings = TomlSerializer.Deserialize(text, SettingsContext.Default.AppSettings)
+            ?? throw new InvalidDataException("配置为空。");
+        Validate(settings);
+        return settings;
     }
 
     private static void Validate(AppSettings settings)
@@ -83,17 +67,22 @@ internal sealed class SettingsService
             throw new InvalidDataException(Error);
         }
 
-        Validate(settings);
         if (_original != null && File.ReadAllText(_path) != _original)
         {
             throw new IOException("config.toml 已被修改，请重启程序加载更改。");
         }
 
-        var text = TomlSerializer.Serialize(settings, SettingsContext.Default.AppSettings);
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, text);
-        File.Move(temp, _path, overwrite: _original != null);
-        _original = text;
+        _original = Write(_path, settings, overwrite: _original != null);
         Current = settings;
+    }
+
+    internal static string Write(string path, AppSettings settings, bool overwrite)
+    {
+        Validate(settings);
+        var text = TomlSerializer.Serialize(settings, SettingsContext.Default.AppSettings);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, text);
+        File.Move(temp, path, overwrite);
+        return text;
     }
 }
