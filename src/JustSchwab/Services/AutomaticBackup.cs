@@ -14,6 +14,7 @@ internal sealed class AutomaticBackup : IDisposable
     private readonly SettingsService _settings;
     private readonly string _receipt;
     private readonly Timer _timer;
+    // gate 是一个线程同步锁，用于避免多个线程同时修改自动备份服务的内部状态
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _shutdown = new();
     private Task _running = Task.CompletedTask;

@@ -154,9 +154,11 @@ internal partial class MainWindow
         }
         finally
         {
-            closing.Cancel();
+            await closing.CancelAsync();
             _backup.StatusChanged -= UpdateStatus;
         }
+
+        return;
 
         string ScheduleText() =>
             $"上次成功上传    {_backup.LastSuccess?.ToString("yyyy-MM-dd HH:mm:ss") ?? "暂无"}\n" +
