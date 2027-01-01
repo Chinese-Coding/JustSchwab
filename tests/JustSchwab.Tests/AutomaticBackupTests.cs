@@ -151,7 +151,7 @@ public sealed class AutomaticBackupTests
     [InlineData("host\nother")]
     public void RejectsInvalidHost(string host)
     {
-        Assert.Throws<ArgumentException>(() => SftpUpload.ValidateHost(host));
+        Assert.Throws<ArgumentException>(() => BackupSettings.ValidateHost(host));
     }
 
     /// <summary>本机安装了 OpenSSH 服务程序时，直接走 SFTP 协议验证上传及改名，无须联网。</summary>

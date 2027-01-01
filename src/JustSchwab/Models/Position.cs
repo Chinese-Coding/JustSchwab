@@ -51,3 +51,31 @@ internal partial class Position(string code)
     [GeneratedRegex("^912[A-Z0-9]{6}$")]
     private static partial Regex GetTreasuryCodeRegex();
 }
+
+/// <summary>
+/// 一项持仓的估值结果；缺报价时市值及由它算出的数字为 null。
+/// </summary>
+/// <param name="Position">持仓。</param>
+/// <param name="Price">当前报价。</param>
+/// <param name="Value">市值。</param>
+/// <param name="Share">占有报价多头持仓市值的比例。</param>
+internal record HoldingRow(Position Position, decimal? Price, decimal? Value, decimal? Share)
+{
+    /// <summary>每报价单位的持仓成本。</summary>
+    public decimal AveragePrice => Position.Basis / Position.Units;
+
+    /// <summary>扣除该证券已实现交易盈亏后的回本价。</summary>
+    public decimal BreakEvenPrice => (Position.Basis - Position.RealizedGain) / Position.Units;
+
+    /// <summary>浮动盈亏。</summary>
+    public decimal? Floating => Value - Position.Basis;
+
+    /// <summary>浮动收益率。空头的成本是负数，除以绝对值，使收益率和盈亏同号。</summary>
+    public decimal? Return => Position.Basis == 0 ? null : Floating / Math.Abs(Position.Basis);
+
+    /// <summary>浮动盈亏、已实现盈亏和分配之和。</summary>
+    public decimal? Total => Floating + Position.RealizedTotal;
+}
+
+/// <summary>账户概览。缺报价时估值、累计盈亏和年化收益率均为空。</summary>
+internal record AccountSummary(decimal? Value, decimal? Profit, double? Annualized, int Missing);

@@ -5,22 +5,6 @@ using Microsoft.Extensions.Logging;
 namespace JustSchwab.Services;
 
 /// <summary>
-/// 一个代码的报价查询结果。
-/// </summary>
-/// <param name="Code">账本里的代码。</param>
-/// <param name="Price">报价；查询失败时为 0。</param>
-/// <param name="Time">报价时间（库里的 UTC 写法）。</param>
-/// <param name="Error">失败原因；成功时为空。</param>
-internal record QuoteResult(string Code, decimal Price, string Time, string Error);
-
-/// <summary>仅成功的报价和对应时间可写入账本，未更新的持仓保留原值。</summary>
-internal record QuoteBatch(
-    Dictionary<string, decimal> Prices,
-    Dictionary<string, string> Times,
-    List<QuoteResult> Failed
-);
-
-/// <summary>
 /// 批量查询持仓报价，不涉及界面。
 /// </summary>
 internal sealed class QuoteUpdate(ILogger<QuoteUpdate> logger)
@@ -33,7 +17,7 @@ internal sealed class QuoteUpdate(ILogger<QuoteUpdate> logger)
     /// </summary>
     /// <param name="holdings">要查询的持仓。</param>
     /// <returns>可写入的报价和未更新的持仓。</returns>
-    public async Task<QuoteBatch> FetchAllAsync(IReadOnlyList<Position> holdings)
+    public async Task<QuoteUpdateResult> FetchAllAsync(IReadOnlyList<Position> holdings)
     {
         using var limit = new SemaphoreSlim(MaxParallel);
         var requests = holdings.Select(position => FetchOneAsync(position, limit));
@@ -42,9 +26,9 @@ internal sealed class QuoteUpdate(ILogger<QuoteUpdate> logger)
     }
 
     /// <summary>按账本代码配对报价和时间，单独保留失败信息。</summary>
-    internal static QuoteBatch Collect(IEnumerable<QuoteResult> results)
+    internal static QuoteUpdateResult Collect(IEnumerable<QuoteResult> results)
     {
-        var batch = new QuoteBatch([], [], []);
+        var batch = new QuoteUpdateResult([], [], []);
         foreach (var result in results)
         {
             if (result.Price > 0)

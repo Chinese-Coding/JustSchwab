@@ -9,10 +9,10 @@ public class ServicesTests
 {
     private static readonly DateOnly Day = new(2026, 1, 5);
 
-    private static ManualInput Input(string action, string code = "SCHD", string quantity = "10", string price = "20",
+    private static ManualTradeInput Input(string action, string code = "SCHD", string quantity = "10", string price = "20",
         string fee = "1", string cash = "")
     {
-        return new ManualInput("2026-01-05", action, code, quantity, price, fee, cash, "");
+        return new ManualTradeInput("2026-01-05", action, code, quantity, price, fee, cash, "");
     }
 
     [Fact]

@@ -1,25 +1,15 @@
 using System.Diagnostics;
+using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
 /// <summary>通过系统 OpenSSH 上传密文。连接参数、私钥与主机指纹由本机 SSH 配置管理。</summary>
 internal static class SftpUpload
 {
-    /// <summary>只接受主机别名，避免把用户输入解释成选项、远程路径或批处理命令。</summary>
-    public static void ValidateHost(string host)
-    {
-        if (host.Length == 0 || !char.IsAsciiLetterOrDigit(host[0]) ||
-            host.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))
-           )
-        {
-            throw new ArgumentException("请输入 SSH 主机别名，例如 schwab-backup。");
-        }
-    }
-
     /// <summary>禁止交互和自动接受未知主机，先上传临时文件，再在同一目录改名发布。</summary>
     private static ProcessStartInfo CreateStart(string host)
     {
-        ValidateHost(host);
+        BackupSettings.ValidateHost(host);
         return new ProcessStartInfo("sftp")
         {
             ArgumentList =

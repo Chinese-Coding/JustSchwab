@@ -2,9 +2,6 @@ using JustSchwab.Models;
 
 namespace JustSchwab.Services;
 
-/// <summary>按收入类型或证券汇总的金额及对应明细。</summary>
-internal record BreakdownGroup<T>(string Key, decimal Total, List<T> Items);
-
 /// <summary>账户收入和已实现交易盈亏的分组明细。</summary>
 internal static class BreakdownReport
 {
@@ -17,7 +14,7 @@ internal static class BreakdownReport
         Group(Enumerable.Reverse(book.Distributions), t => t.Symbol, t => t.NetAmountInDollars);
 
     /// <summary>按证券列出平仓盈亏，最近平仓的在前。</summary>
-    public static List<BreakdownGroup<Book.Closing>> GroupClosings(Book book) =>
+    public static List<BreakdownGroup<TradeClosing>> GroupClosings(Book book) =>
         Group(Enumerable.Reverse(book.Closings), c => c.Trade.Symbol, c => c.Gain);
 
     /// <summary>分组与明细均按输入中的首次出现顺序排列。</summary>

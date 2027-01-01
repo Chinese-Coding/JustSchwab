@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using JustSchwab.Data;
+using JustSchwab.Models;
 using Microsoft.Extensions.Logging;
 
 namespace JustSchwab.Services;

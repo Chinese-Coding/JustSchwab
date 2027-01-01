@@ -130,7 +130,7 @@ internal partial class MainWindow
         var note = Input("备注");
         return ShowDialogAsync("记一笔", form, "保存交易", () =>
         {
-            var t = ManualTradeFactory.Create(new ManualInput(
+            var t = ManualTradeFactory.Create(new ManualTradeInput(
                 date.Text ?? "", options[action.SelectedIndex], code.Text ?? "", quantity.Text ?? "", price.Text ?? "",
                 fee.Text ?? "", cash.Text ?? "", note.Text ?? ""));
             _db.Save([t]);

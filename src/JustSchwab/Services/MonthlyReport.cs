@@ -4,39 +4,6 @@ using JustSchwab.Utilities;
 namespace JustSchwab.Services;
 
 /// <summary>
-/// 月度汇总表里的一行。
-/// </summary>
-/// <param name="Month">这一行对应的月末账本；全年合计行是这一年的最后一个月。</param>
-/// <param name="IsYear">是否为全年合计行。</param>
-/// <param name="NetDeposit">期间净入金。</param>
-/// <param name="Realized">期间已实现交易盈亏。</param>
-/// <param name="Income">期间股息及其他。</param>
-/// <param name="Cash">期末现金。</param>
-/// <param name="Fees">期间手续费；没有任何手续费记录时为 null。</param>
-/// <param name="Value">期末账户估值；缺价格或有待核对项时为 null。</param>
-/// <param name="TotalProfit">期末估值减期初估值，再扣除期间净入金。</param>
-/// <param name="Rate">期间收益率，不年化；无法计算时为 null。</param>
-internal record ReportRow(
-    MonthBook Month,
-    bool IsYear,
-    decimal NetDeposit,
-    decimal Realized,
-    decimal Income,
-    decimal Cash,
-    decimal? Fees,
-    decimal? Value,
-    decimal? TotalProfit,
-    double? Rate
-)
-{
-    /// <summary>当期已实现交易盈亏和税后分配之和。</summary>
-    public decimal RealizedTotal => Realized + Income;
-
-    /// <summary>扣除已实现部分，跨月平仓时抵消期初已有的浮盈浮亏。</summary>
-    public decimal? UnrealizedChange => TotalProfit - RealizedTotal;
-}
-
-/// <summary>
 /// 计算月度汇总页的数字，不涉及界面。
 /// </summary>
 internal static class MonthlyReport
@@ -56,17 +23,17 @@ internal static class MonthlyReport
     /// <param name="today">今天的日期。</param>
     /// <param name="priceAt">返回某个月末的取价函数。</param>
     /// <returns>按显示顺序排列：每年一行合计，下面是这一年的各月，新的在前。</returns>
-    public static List<ReportRow> Build(
+    public static List<MonthlyReportRow> Build(
         IReadOnlyList<Trade> rows, DateOnly today, Func<MonthBook, Func<string, decimal?>> priceAt
     )
     {
-        var result = new List<ReportRow>();
+        var result = new List<MonthlyReportRow>();
         // 第一个月之前账户是空的。
         var previous = new Opening(new Book([]), 0m, DateOnly.MinValue);
         foreach (var year in Valuation.BuildMonthlyBooks(rows, today).GroupBy(m => m.End.Year))
         {
             var yearOpening = previous;
-            var block = new List<ReportRow>();
+            var block = new List<MonthlyReportRow>();
             foreach (var month in year)
             {
                 var value = month.CalculateValue(priceAt(month));
@@ -96,7 +63,7 @@ internal static class MonthlyReport
     /// <param name="trades">这段时间内的交易。</param>
     /// <param name="today">今天的日期。</param>
     /// <returns>汇总表里的一行。</returns>
-    private static ReportRow CreateRow(
+    private static MonthlyReportRow CreateRow(
         MonthBook month, bool isYear, Opening opening, decimal? endValue, List<Trade> trades, DateOnly today
     )
     {
@@ -110,7 +77,7 @@ internal static class MonthlyReport
         // 一笔手续费记录都没有时给 null，避免误读为零。
         decimal? fees = trades.All(t => t.FeeInCents == null) ? null : MoneyConverter.ConvertCentsToDollars(trades.Sum(t => t.FeeInCents ?? 0));
         var netDeposit = after.NetDeposits - before.NetDeposits;
-        return new ReportRow(
+        return new MonthlyReportRow(
             month, isYear, netDeposit, after.RealizedGain - before.RealizedGain,
             after.Income - before.Income, after.Cash, fees, endValue, endValue - opening.Value - netDeposit, rate
         );

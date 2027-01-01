@@ -13,7 +13,7 @@ internal sealed class LedgerContext : DbContext
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<ClosingPrice> Closes => Set<ClosingPrice>();
     public DbSet<Category> Categories => Set<Category>();
-    public DbSet<Audit> Audit => Set<Audit>();
+    public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
     /// <summary>查询返回只读快照，只有显式添加的实体需要跟踪。</summary>
     public LedgerContext(SqliteConnection connection, SqliteTransaction? transaction = null)
@@ -65,7 +65,7 @@ internal sealed class LedgerContext : DbContext
         categories.Property(c => c.InsertTime).HasColumnName("insert_time").HasConversion(utc);
         categories.Property(c => c.UpdateTime).HasColumnName("update_time").HasConversion(utc);
 
-        var audit = model.Entity<Audit>();
+        var audit = model.Entity<AuditEntry>();
         audit.ToTable("audit");
         audit.Property(a => a.InsertTime).HasColumnName("insert_time").HasConversion(utc);
     }

@@ -42,3 +42,33 @@ internal record Trade(
     public string EntryMethod => Source switch { "手记" => "手动添加", "嘉信" => "嘉信导入", _ => Source + " 导入" };
     public decimal NetAmountInDollars => MoneyConverter.ConvertCentsToDollars(NetAmountInCents);
 }
+
+/// <summary>
+/// “记一笔”表单里填写的原始文本。
+/// </summary>
+/// <param name="Date">交易日，yyyy-MM-dd。</param>
+/// <param name="Action">嘉信操作名。</param>
+/// <param name="Symbol">证券或完整合约。</param>
+/// <param name="Quantity">数量或面值。</param>
+/// <param name="Price">成交价。</param>
+/// <param name="Fee">手续费，可空。</param>
+/// <param name="Cash">含费净额（正数），买卖可空。</param>
+/// <param name="Note">备注。</param>
+internal record ManualTradeInput(
+    string Date,
+    string Action,
+    string Symbol,
+    string Quantity,
+    string Price,
+    string Fee,
+    string Cash,
+    string Note
+);
+
+/// <summary>
+/// 一次平仓：对应的交易、平掉的数量和分摊到的成本。
+/// </summary>
+internal record TradeClosing(Trade Trade, decimal Quantity, decimal Cost)
+{
+    public decimal Gain => Trade.NetAmountInDollars - Cost;
+}

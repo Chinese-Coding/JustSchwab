@@ -101,7 +101,7 @@ internal partial class MainWindow
     /// 显示补齐结果和还缺的价格个数。
     /// </summary>
     /// <param name="result">补齐的结果。</param>
-    private void ShowFillResult(FillResult result)
+    private void ShowFillResult(HistoryFillResult result)
     {
         var left = HistoryFill.CountMissingPrices(_rows, _today(), CreatePriceLookup);
         _logger.LogInformation("历史价格还缺 {Count} 个", left);

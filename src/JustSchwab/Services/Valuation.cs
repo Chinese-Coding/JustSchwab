@@ -3,32 +3,6 @@ using JustSchwab.Models;
 namespace JustSchwab.Services;
 
 /// <summary>
-/// 某个月末的账本。
-/// </summary>
-/// <param name="End">月末日期。</param>
-/// <param name="Book">累计到这个月末的账本。</param>
-/// <param name="IsCurrent">这个月是否还没过完；是则估值用当前报价。</param>
-internal record MonthBook(DateOnly End, Book Book, bool IsCurrent)
-{
-    /// <summary>月末仍有数量的持仓。</summary>
-    public List<Position> Holdings => Book.GetOpenPositions();
-
-    /// <summary>
-    /// 缺价格的持仓。
-    /// </summary>
-    /// <param name="price">按代码取价，查不到返回 null。</param>
-    /// <returns>查不到价格的持仓。</returns>
-    public List<Position> FindUnpricedPositions(Func<string, decimal?> price) => [.. Holdings.Where(p => price(p.Symbol) == null)];
-
-    /// <summary>
-    /// 月末账户估值。
-    /// </summary>
-    /// <param name="price">按代码取价，查不到返回 null。</param>
-    /// <returns>缺价格或有待核对项时返回 null。</returns>
-    public decimal? CalculateValue(Func<string, decimal?> price) => Valuation.CalculateAccountValue(Book, price);
-}
-
-/// <summary>
 /// 账户估值和按月切分账本。
 /// </summary>
 internal static class Valuation

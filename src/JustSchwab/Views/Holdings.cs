@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using JustSchwab.Models;
 using JustSchwab.Services;
 
 namespace JustSchwab.Views;

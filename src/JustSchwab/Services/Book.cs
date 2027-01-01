@@ -9,16 +9,8 @@ namespace JustSchwab.Services;
 /// </summary>
 internal partial class Book
 {
-    /// <summary>
-    /// 一次平仓：对应的交易、平掉的数量和分摊到的成本。
-    /// </summary>
-    public record Closing(Trade Trade, decimal Quantity, decimal Cost)
-    {
-        public decimal Gain => Trade.NetAmountInDollars - Cost;
-    }
-
     // 平仓明细
-    public List<Closing> Closings = [];
+    public List<TradeClosing> Closings = [];
     // 出入金，计算账户收益率用
     public List<Trade> Transfers = [];
     // 股息、利息、费用等
@@ -162,7 +154,7 @@ internal partial class Book
 
                 // 平仓：按平均成本分摊；全部平掉时直接取剩余成本，避免除法留下尾差。
                 var cost = quantity == Math.Abs(position.Quantity) ? position.Basis : position.Basis * quantity / Math.Abs(position.Quantity);
-                Closings.Add(new Closing(trade, quantity, cost));
+                Closings.Add(new TradeClosing(trade, quantity, cost));
                 position.RealizedGain += netAmount - cost;
                 RealizedGain += netAmount - cost;
                 position.Basis -= cost;

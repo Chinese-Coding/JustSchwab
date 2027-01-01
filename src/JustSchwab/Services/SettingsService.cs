@@ -1,4 +1,7 @@
+using System.Text.Json.Serialization;
+using JustSchwab.Models;
 using Tomlyn;
+using Tomlyn.Serialization;
 
 namespace JustSchwab.Services;
 
@@ -86,3 +89,8 @@ internal sealed class SettingsService
         return text;
     }
 }
+
+// Windows 单文件发布会裁剪程序集，预生成配置序列化代码。
+[TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[TomlSerializable(typeof(AppSettings))]
+internal partial class SettingsContext : TomlSerializerContext;

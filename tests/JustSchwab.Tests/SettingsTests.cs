@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using JustSchwab.Models;
 using JustSchwab.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;

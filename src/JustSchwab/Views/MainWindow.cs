@@ -40,9 +40,9 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 从某页跳到流水页时记下来源，供“返回”按钮还原。
     /// </summary>
-    private record Origin(int Page, string? Search, string[] Categories, Vector Offset);
+    private record NavigationOrigin(int Page, string? Search, string[] Categories, Vector Offset);
 
-    private Origin? _origin;
+    private NavigationOrigin? _origin;
     private readonly Button _back;
     private bool _navigating;
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -369,7 +369,7 @@ internal partial class MainWindow : Window
     /// </summary>
     private void OpenLedger(string? code = null, string? period = null)
     {
-        var source = new Origin(_page, _search.Text, [.. _categories], _scroll.Offset);
+        var source = new NavigationOrigin(_page, _search.Text, [.. _categories], _scroll.Offset);
         NavigateTo(2, code, period, source);
     }
 
@@ -390,7 +390,7 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 切换页面并重置筛选条件。_navigating 为 true 时，控件变化事件不会重复触发刷新。
     /// </summary>
-    private void NavigateTo(int i, string? code = null, string? period = null, Origin? from = null, Origin? restore = null)
+    private void NavigateTo(int i, string? code = null, string? period = null, NavigationOrigin? from = null, NavigationOrigin? restore = null)
     {
         _navigating = true;
         try

@@ -6,21 +6,6 @@ using Microsoft.Extensions.Logging;
 namespace JustSchwab.Services;
 
 /// <summary>
-/// 某个代码缺少收盘价的月末。
-/// </summary>
-/// <param name="Code">账本里的代码。</param>
-/// <param name="Ticker">查询用的代码；null 表示无法自动查询，只能手填。</param>
-/// <param name="MonthEnds">缺价格的月末日期。</param>
-internal record MissingClose(string Code, string? Ticker, List<DateOnly> MonthEnds);
-
-/// <summary>
-/// 一次补齐的结果。
-/// </summary>
-/// <param name="Filled">保存的价格个数。</param>
-/// <param name="Failed">查询或保存失败的代码和原因。</param>
-internal record FillResult(int Filled, List<string> Failed);
-
-/// <summary>
 /// 补齐过去各月末的收盘价：找出缺哪些、查询、保存。不涉及界面。
 /// </summary>
 internal sealed class HistoryFill(ILogger<HistoryFill> logger)
@@ -35,12 +20,12 @@ internal sealed class HistoryFill(ILogger<HistoryFill> logger)
     /// <param name="today">今天的日期，本月不需要历史价格。</param>
     /// <param name="priceAt">返回某个月末的取价函数。</param>
     /// <returns>每个缺价格的代码一项。</returns>
-    public static List<MissingClose> FindMissing(
+    public static List<MissingClosingPrice> FindMissing(
         IReadOnlyList<Trade> rows, DateOnly today,
         Func<MonthBook, Func<string, decimal?>> priceAt
     )
     {
-        var missing = new Dictionary<string, MissingClose>();
+        var missing = new Dictionary<string, MissingClosingPrice>();
         foreach (var month in Valuation.BuildMonthlyBooks(rows, today))
         {
             // 本月用当前报价，不需要历史价格。
@@ -54,7 +39,7 @@ internal sealed class HistoryFill(ILogger<HistoryFill> logger)
                 if (!missing.TryGetValue(position.Symbol, out var item))
                 {
                     var ticker = Market.GetTickerSymbol(position.Kind, position.Symbol, true);
-                    item = new MissingClose(position.Symbol, ticker, []);
+                    item = new MissingClosingPrice(position.Symbol, ticker, []);
                     missing.Add(position.Symbol, item);
                 }
 
@@ -102,9 +87,9 @@ internal sealed class HistoryFill(ILogger<HistoryFill> logger)
     /// <param name="cancelled">返回 true 时尽快停止。</param>
     /// <param name="progress">报告正在查的代码和序号（从 1 开始）。</param>
     /// <returns>保存的价格个数和失败的代码。</returns>
-    public async Task<FillResult> FillAsync(
+    public async Task<HistoryFillResult> FillAsync(
         Store store,
-        IReadOnlyList<MissingClose> queries,
+        IReadOnlyList<MissingClosingPrice> queries,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>> fetch,
         TimeSpan gap,
         Func<bool> cancelled,
@@ -171,6 +156,6 @@ internal sealed class HistoryFill(ILogger<HistoryFill> logger)
 
         logger.LogInformation("补齐历史价格{Status}：保存 {Filled} 个价格，{Failed} 个代码失败",
             cancelled() ? "中止" : "结束", filled, failed.Count);
-        return new FillResult(filled, failed);
+        return new HistoryFillResult(filled, failed);
     }
 }

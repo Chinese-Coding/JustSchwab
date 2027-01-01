@@ -71,7 +71,7 @@ internal class Store : IDisposable
 
 
     /// <summary>读取最近的操作记录，新的在前。</summary>
-    public List<Audit> GetAuditEntries(int limit = 500)
+    public List<AuditEntry> GetAuditEntries(int limit = 500)
     {
         using var db = new LedgerContext(_db);
         return
@@ -499,7 +499,7 @@ internal class Store : IDisposable
     private void AddAudit(string action, string detail, SqliteTransaction? transaction = null)
     {
         using var db = new LedgerContext(_db, transaction);
-        db.Audit.Add(new Audit(0, DateTimeOffset.UtcNow, action, detail));
+        db.Audit.Add(new AuditEntry(0, DateTimeOffset.UtcNow, action, detail));
         db.SaveChanges();
     }
 }

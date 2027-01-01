@@ -1,3 +1,4 @@
+using JustSchwab.Models;
 using JustSchwab.Services;
 
 namespace JustSchwab.Migrations;
