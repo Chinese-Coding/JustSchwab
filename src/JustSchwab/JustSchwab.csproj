@@ -30,6 +30,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.*"/>
     <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.*"/>
     <PackageReference Include="Serilog" Version="4.*"/>
+    <PackageReference Include="Tomlyn" Version="2.11.6"/>
     <PackageReference Include="Serilog.Sinks.File" Version="7.*"/>
     <PackageReference Include="SQLitePCLRaw.provider.sqlite3" Version="2.1.11"/>
     <PackageReference Include="SourceGear.sqlite3" Version="3.*" Condition="'$(RuntimeIdentifier)' == 'win-x64'"/>

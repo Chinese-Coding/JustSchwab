@@ -164,13 +164,19 @@ internal partial class MainWindow : Window
     public MainWindow(Store store, ILogger<MainWindow> logger, QuoteUpdate quoteUpdate, HistoryFill historyFill,
         bool? updateOnStartup = null, Func<DateOnly>? today = null,
         Func<string, DateOnly, DateOnly, Task<Dictionary<DateOnly, decimal>>>? history = null,
-        AutomaticBackup? backup = null)
+        AutomaticBackup? backup = null, SettingsService? settings = null)
     {
         _logger = logger;
         _quoteUpdate = quoteUpdate;
         _historyFill = historyFill;
         _db = store;
         _backup = backup;
+        _settings = settings ?? new SettingsService(Path.GetDirectoryName(Path.GetFullPath(store.DataSource))!);
+        if (_settings.Error != null)
+        {
+            Opened += async (_, _) => await ShowMessageAsync("配置读取失败", _settings.Error);
+        }
+
         _today = today ?? Market.GetCurrentMarketDate;
         _history = history;
         _content.Name = "LedgerTable";
@@ -232,7 +238,7 @@ internal partial class MainWindow : Window
         filterBar.Children.Add(_filters);
         Dock(root, filterBar, Avalonia.Controls.Dock.Top);
         _refresh = CreateTaskButton("刷新报价", UpdateQuotesAsync);
-        SetupQuotes(root, updateOnStartup ?? !File.Exists(Offline));
+        SetupQuotes(root, updateOnStartup ?? (_settings.Error == null && !_settings.Current.Quotes.Offline));
         _pager.HorizontalAlignment = HorizontalAlignment.Center;
         _pager.Margin = new Thickness(0, 8, 0, 0);
         _scroll.ScrollChanged += (_, _) => PinHeader();
@@ -251,7 +257,7 @@ internal partial class MainWindow : Window
         _group.SelectionChanged += (_, _) => GoToFirstPage();
         _activity.SelectionChanged += (_, _) => GoToFirstPage();
         _merge.IsCheckedChanged += (_, _) => GoToFirstPage();
-        Reload();
+        Reload(initial: true);
     }
 
     /// <summary>
@@ -266,7 +272,7 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 重新从数据库读取、重算账本，并刷新汇总卡片和表格。任何写操作之后都要调用。
     /// </summary>
-    private void Reload()
+    private void Reload(bool initial = false)
     {
         _rows = _db.Load();
         _book = new Book(_rows);
@@ -274,7 +280,11 @@ internal partial class MainWindow : Window
         _closes = _db.GetClosingPrices();
         _db.ApplyCategories(_book);
         _quoteTimes = _db.GetQuoteTimes();
-        _backup?.RequestCheck();
+        if (!initial)
+        {
+            _backup?.RequestCheck();
+        }
+
         PopulateMonths();
         _summary.Children.Clear();
         var (amountValue, profit, annualized, missing) = Portfolio.BuildSummary(_book, _prices, _today());

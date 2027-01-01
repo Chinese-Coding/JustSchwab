@@ -13,7 +13,7 @@ namespace JustSchwab;
 /// <summary>
 /// 程序入口。锁定账本后初始化日志和全局异常处理，再启动桌面应用。
 /// </summary>
-internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) : Application
+internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger, SettingsService settings) : Application
 {
     // 限制单文件大小，保留近一个月的排障记录。
     private const int MaxFileBytes = 5 * 1024 * 1024;
@@ -73,7 +73,8 @@ internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) :
         try
         {
             startupLogger.LogInformation("启动 {Version}", typeof(Program).Assembly.GetName().Version);
-            AppBuilder.Configure(() => new Program(services.GetRequiredService<MainWindow>, startupLogger))
+            AppBuilder.Configure(() => new Program(services.GetRequiredService<MainWindow>, startupLogger,
+                    services.GetRequiredService<SettingsService>()))
                 .UsePlatformDetect()
                 .StartWithClassicDesktopLifetime(args);
 
@@ -107,6 +108,7 @@ internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) :
         services.AddSingleton(provider => new Store(file, provider.GetRequiredService<ILogger<Store>>()));
         services.AddSingleton<QuoteUpdate>();
         services.AddSingleton<HistoryFill>();
+        services.AddSingleton(new SettingsService(Path.GetDirectoryName(Path.GetFullPath(file))!));
         services.AddSingleton<AutomaticBackup>();
         services.AddSingleton<MainWindow>();
         return services.BuildServiceProvider();
@@ -135,7 +137,7 @@ internal class Program(Func<MainWindow> createWindow, ILogger<Program> logger) :
     public override void Initialize()
     {
         Styles.Add(MainWindow.CreateAppTheme());
-        RequestedThemeVariant = MainWindow.GetStartupTheme();
+        RequestedThemeVariant = MainWindow.GetStartupTheme(settings.Current.Appearance.Theme);
     }
 
     /// <summary>在桌面生命周期中创建主窗口。</summary>

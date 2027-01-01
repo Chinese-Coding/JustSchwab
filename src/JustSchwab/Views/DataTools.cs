@@ -73,38 +73,132 @@ internal partial class MainWindow
             return;
         }
 
-        var host = new TextBox { Text = _backup.Host, Watermark = "例如 schwab-backup，留空关闭" };
+        var options = _backup.Options;
+        var enabled = new CheckBox { Content = "启用自动备份", IsChecked = options.Enabled };
+        var host = new TextBox { Text = options.Host, Watermark = "SSH 主机别名，例如 schwab-backup" };
+        int[] minutes = [5, 15, 30, 60, 360, 720, 1440];
+        var index = Array.IndexOf(minutes, options.IntervalMinutes);
+        var interval = new ComboBox
+        {
+            ItemsSource = new[] { "5 分钟", "15 分钟", "30 分钟", "1 小时", "6 小时", "12 小时", "24 小时", "自定义" },
+            SelectedIndex = index < 0 ? minutes.Length : index,
+            Width = 130
+        };
+        var custom = new TextBox { Text = options.IntervalMinutes.ToString(), Width = 90 };
+        var customRow = CreateRowPanel(custom, CreateLabel("分钟"));
+        customRow.IsVisible = index < 0;
+        interval.SelectionChanged += (_, _) => customRow.IsVisible = interval.SelectedIndex == minutes.Length;
+        var startup = new CheckBox { Content = "启动时检查", IsChecked = options.OnStartup };
+        var exit = new CheckBox { Content = "退出时检查", IsChecked = options.OnExit };
+        var change = new CheckBox { Content = "账本变化时检查", IsChecked = options.OnChange };
         var status = CreateWrappedText(_backup.Status);
+        var times = CreateWrappedText(ScheduleText());
         var upload = CreateTaskButton("立即备份", () => _backup.CheckAsync(force: true));
-        upload.IsEnabled = _backup.Host.Length > 0;
-        host.TextChanged += (_, _) => upload.IsEnabled = _backup.Host.Length > 0 && host.Text?.Trim() == _backup.Host;
+        var result = CreateWrappedText("");
+        using var closing = new CancellationTokenSource();
+        var test = CreateTaskButton("测试连接", TestAsync);
+        host.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsEnabledProperty)
+            {
+                UpdateActions();
+            }
+        };
+        host.TextChanged += (_, _) =>
+        {
+            result.Text = "";
+            UpdateActions();
+        };
+        enabled.IsCheckedChanged += (_, _) => UpdateActions();
+        UpdateActions();
         var body = new StackPanel
         {
-            Spacing = 12,
+            Spacing = 9,
             Children =
             {
-                CreateWrappedText("SSH 主机别名（SFTP）"),
-                host,
-                CreateWrappedText("请先配置 OpenSSH 免交互登录，确认主机指纹，并在远端登录目录创建 justschwab 文件夹。" +
-                    "保存后自动上传，账本更新后和每 5 分钟检查一次。"),
-                CreateWrappedText($"首次启用后，请将账本目录里的 {BackupArchive.KeyName} 另存到安全位置。" +
-                    "丢失密钥将无法恢复。远端历史版本需自行清理。"),
-                status, upload
+                enabled, host,
+                CreateWrappedText("用 SSH 配置指定用户和私钥，先核对服务器指纹。测试会在远端 justschwab 目录创建、改名并删除空文件。"),
+                CreateRowPanel(CreateLabel("检查间隔"), interval, customRow),
+                CreateRowPanel(startup, exit, change),
+                CreateWrappedText("首次启用或更换主机后约 5 秒检查。自动检查跳过未变化的账本，立即备份会强制上传。"),
+                CreateWrappedText($"请将账本目录里的 {BackupArchive.KeyName} 另存到安全位置，丢失将无法恢复。远端历史版本需自行清理。"),
+                times, status, CreateRowPanel(test, upload), result
             }
         };
         _backup.StatusChanged += UpdateStatus;
         try
         {
-            await ShowDialogAsync("自动备份", body, "保存", () => _backup.Configure(host.Text?.Trim() ?? ""));
+            await ShowDialogAsync("自动备份", body, "保存", () =>
+            {
+                var selected = interval.SelectedIndex;
+                int intervalMinutes;
+                if (selected >= 0 && selected < minutes.Length)
+                {
+                    intervalMinutes = minutes[selected];
+                }
+                else if (!int.TryParse(custom.Text, out intervalMinutes))
+                {
+                    throw new ArgumentException("请填写整数分钟数。");
+                }
+
+                _backup.Configure(options with
+                {
+                    Enabled = enabled.IsChecked == true,
+                    Host = host.Text?.Trim() ?? "",
+                    IntervalMinutes = intervalMinutes,
+                    OnStartup = startup.IsChecked == true,
+                    OnExit = exit.IsChecked == true,
+                    OnChange = change.IsChecked == true
+                });
+            });
         }
         finally
         {
+            closing.Cancel();
             _backup.StatusChanged -= UpdateStatus;
         }
 
-        return;
+        string ScheduleText() =>
+            $"上次成功上传    {_backup.LastSuccess?.ToString("yyyy-MM-dd HH:mm:ss") ?? "暂无"}\n" +
+            $"下次自动检查    {_backup.NextCheck?.ToString("yyyy-MM-dd HH:mm:ss") ?? "未安排"}";
 
-        void UpdateStatus(string message, bool failed) => Dispatcher.UIThread.Post(() => status.Text = message);
+        void UpdateStatus(string message, bool failed) => Dispatcher.UIThread.Post(() =>
+        {
+            status.Text = message;
+            times.Text = ScheduleText();
+        });
+
+        void UpdateActions()
+        {
+            test.IsEnabled = host.IsEnabled && !string.IsNullOrWhiteSpace(host.Text);
+            upload.IsEnabled = options.Enabled && enabled.IsChecked == true && host.Text?.Trim() == options.Host;
+        }
+
+        async Task TestAsync()
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            host.IsEnabled = false;
+            result.Text = "正在测试连接…";
+            try
+            {
+                await SftpUpload.TestAsync(host.Text?.Trim() ?? "", timeout.Token);
+                result.Text = "连接成功，远端目录可写、可改名和删除。";
+            }
+            catch (Exception e)
+            {
+                result.Text = e switch
+                {
+                    OperationCanceledException => "连接测试超时或已取消。",
+                    System.ComponentModel.Win32Exception => "无法启动 sftp，请安装 OpenSSH 客户端。",
+                    _ => e.Message
+                };
+            }
+            finally
+            {
+                host.IsEnabled = true;
+            }
+        }
     }
 
     /// <summary>选择导出位置并保存账本备份。</summary>

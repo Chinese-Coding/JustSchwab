@@ -7,14 +7,10 @@ namespace JustSchwab.Services;
 /// <summary>桌面端单向备份。短时间的连续修改合并上传，失败时下次定时检查重试。</summary>
 internal sealed class AutomaticBackup : IDisposable
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan MergeDelay = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(5);
     private readonly Store _store;
     private readonly ILogger<AutomaticBackup> _logger;
     private readonly Func<string, string, CancellationToken, Task> _sendAsync;
-    private readonly string _settings;
+    private readonly SettingsService _settings;
     private readonly string _receipt;
     private readonly Timer _timer;
     private readonly Lock _gate = new();
@@ -22,7 +18,24 @@ internal sealed class AutomaticBackup : IDisposable
     private Task _running = Task.CompletedTask;
     private bool _disposed;
     public BackupArchive Archive { get; }
-    public string Host { get; private set; } = "";
+    public BackupSettings Options => _settings.Current.Backup;
+    public string Host => Options.Host;
+    private DateTime? _periodic;
+    private DateTime? _change;
+    private DateTime? NextUtc => _change < _periodic ? _change : _periodic;
+
+    public DateTime? NextCheck
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return NextUtc?.ToLocalTime();
+            }
+        }
+    }
+
+    public DateTime? LastSuccess => File.Exists(_receipt) ? File.GetLastWriteTime(_receipt) : null;
     private volatile string _status = "未启用";
     public event Action<string, bool>? StatusChanged;
     public string Status => _status;
@@ -36,38 +49,29 @@ internal sealed class AutomaticBackup : IDisposable
 
     /// <summary>仅在用户明确配置过主机的账本目录中启动自动备份。</summary>
     public AutomaticBackup(Store store, ILogger<AutomaticBackup> logger,
-        Func<string, string, CancellationToken, Task>? sendAsync = null)
+        Func<string, string, CancellationToken, Task>? sendAsync = null, SettingsService? settings = null)
     {
         _store = store;
         _logger = logger;
         _sendAsync = sendAsync ?? SftpUpload.SendAsync;
         var folder = Path.GetDirectoryName(Path.GetFullPath(store.DataSource))!;
         Archive = new BackupArchive(folder);
-        _settings = Path.Combine(folder, "backup.host");
-        _receipt = Path.Combine(folder, "backup.receipt");
-        _timer = new Timer(state => _ = CheckAsync());
-        try
+        _settings = settings ?? new SettingsService(folder);
+        _receipt = _settings.ReceiptPath;
+        _timer = new Timer(_ => OnTimer());
+        if (_settings.Error != null)
         {
-            if (!File.Exists(_settings))
-            {
-                return;
-            }
-
-            var host = File.ReadAllText(_settings).Trim();
-            SftpUpload.ValidateHost(host);
-            Host = host;
-            SetStatus("等待首次检查");
-            RequestCheck();
+            SetStatus(_settings.Error, true);
         }
-        catch (Exception e)
+        else if (Options.Enabled)
         {
-            SetStatus("无法读取自动备份设置，请重新配置", true);
-            _logger.LogFailure(Status, e);
+            Schedule(Options.OnStartup);
         }
     }
 
-    /// <summary>留空关闭，保留已有恢复密钥。切换主机时避免将旧任务的回执记到新主机。</summary>
-    public void Configure(string host)
+    public void Configure(string host) => Configure(Options with { Host = host, Enabled = host.Length > 0 });
+
+    public void Configure(BackupSettings options)
     {
         lock (_gate)
         {
@@ -76,16 +80,15 @@ internal sealed class AutomaticBackup : IDisposable
                 throw new InvalidOperationException("正在备份，请稍后再修改设置。");
             }
 
-            if (host.Length == 0)
+            if (_settings.Error != null)
             {
-                File.Delete(_settings);
-                _timer.Change(Timeout.Infinite, Timeout.Infinite);
-                SetStatus("未启用");
+                throw new InvalidDataException(_settings.Error);
             }
-            else
+
+            options.Validate();
+            if (options.Enabled)
             {
-                SftpUpload.ValidateHost(host);
-                if (File.Exists(_settings) || File.Exists(_receipt))
+                if (Options.Enabled || File.Exists(_receipt))
                 {
                     Archive.ReadKey();
                 }
@@ -93,27 +96,74 @@ internal sealed class AutomaticBackup : IDisposable
                 {
                     Archive.EnsureKey();
                 }
-
-                File.WriteAllText(_settings + ".tmp", host);
-                File.Move(_settings + ".tmp", _settings, true);
-                SetStatus("等待首次检查");
-                _timer.Change(MergeDelay, Interval);
             }
 
-            Host = host;
-            _logger.LogInformation("自动备份已{State}", host.Length == 0 ? "关闭" : "启用");
+            var firstCheck = !Options.Enabled || Host != options.Host;
+            _settings.Save(_settings.Current with { Backup = options });
+            Schedule(firstCheck);
+            _logger.LogInformation("自动备份已{State}", options.Enabled ? "启用" : "关闭");
         }
     }
 
-    /// <summary>账本刷新后稍等几秒再取快照，避免连续写入时逐笔上传。</summary>
+    // 启动或首次启用后预留 5 秒。后续修改合并等待，不能推迟定时检查。
+    private void Schedule(bool firstCheck)
+    {
+        _change = null;
+        _periodic = !Options.Enabled ? null : firstCheck
+            ? DateTime.UtcNow.AddSeconds(5) : DateTime.UtcNow.AddMinutes(Options.IntervalMinutes);
+        ArmTimer();
+        SetStatus(Options.Enabled ? "等待下次检查" : "未启用");
+    }
+
     public void RequestCheck()
     {
         lock (_gate)
         {
-            if (Host.Length > 0 && !_disposed)
+            if (Options.Enabled && Options.OnChange && !_disposed)
             {
-                _timer.Change(MergeDelay, Interval);
+                _change = DateTime.UtcNow.AddSeconds(Options.ChangeDelaySeconds);
+                ArmTimer();
             }
+        }
+    }
+
+    private void ArmTimer()
+    {
+        if (NextUtc is not { } next)
+        {
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+
+        var due = next - DateTime.UtcNow;
+        _timer.Change(due <= TimeSpan.Zero ? TimeSpan.Zero : due, Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnTimer()
+    {
+        lock (_gate)
+        {
+            if (_disposed || !Options.Enabled)
+            {
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            if (_periodic <= now || _change <= now)
+            {
+                // 变更可能发生在上一份快照生成之后，等当前上传完成再检查。
+                if (!_running.IsCompleted)
+                {
+                    _timer.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+                    return;
+                }
+
+                _periodic = now.AddMinutes(Options.IntervalMinutes);
+                _change = null;
+                _ = CheckAsync();
+            }
+
+            ArmTimer();
         }
     }
 
@@ -122,7 +172,7 @@ internal sealed class AutomaticBackup : IDisposable
     {
         lock (_gate)
         {
-            if (!_disposed && Host.Length > 0 && _running.IsCompleted)
+            if (!_disposed && Options.Enabled && _running.IsCompleted)
             {
                 SetStatus("正在备份…");
                 _running = Task.Run(() => UploadAsync(force));
@@ -138,7 +188,7 @@ internal sealed class AutomaticBackup : IDisposable
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-            timeout.CancelAfter(UploadTimeout);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Options.TimeoutSeconds));
             var folder = Directory.CreateTempSubdirectory("justschwab-");
             try
             {
@@ -159,6 +209,7 @@ internal sealed class AutomaticBackup : IDisposable
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "snapshot.enc"), encrypted, timeout.Token);
                 await _sendAsync(Host, folder.FullName, timeout.Token);
                 _logger.LogInformation("自动备份上传成功");
+                Directory.CreateDirectory(Path.GetDirectoryName(_receipt)!);
                 await File.WriteAllTextAsync(_receipt + ".tmp", receipt, timeout.Token);
                 File.Move(_receipt + ".tmp", _receipt, true);
                 SetStatus($"备份成功 {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
@@ -195,9 +246,9 @@ internal sealed class AutomaticBackup : IDisposable
             _timer.Dispose();
         }
 
-        _shutdown.CancelAfter(ExitTimeout);
+        _shutdown.CancelAfter(TimeSpan.FromSeconds(Options.ExitTimeoutSeconds));
         _running.GetAwaiter().GetResult();
-        if (Host.Length > 0 && !_shutdown.IsCancellationRequested)
+        if (Options.Enabled && Options.OnExit && !_shutdown.IsCancellationRequested)
         {
             Task.Run(() => UploadAsync(false)).GetAwaiter().GetResult();
         }
