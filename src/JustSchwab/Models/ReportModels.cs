@@ -68,6 +68,9 @@ internal record MonthlyReportRow(
     public decimal? UnrealizedChange => TotalProfit - RealizedTotal;
 }
 
+/// <summary>资产占比图里的一块。Share 以图中全部正值之和为分母。</summary>
+internal record AllocationSlice(string Name, decimal Value, decimal Share);
+
 /// <summary>按收入类型或证券汇总的金额及对应明细。</summary>
 internal record BreakdownGroup<T>(string Key, decimal Total, List<T> Items);
 

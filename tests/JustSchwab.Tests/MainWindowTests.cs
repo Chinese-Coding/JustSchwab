@@ -359,24 +359,150 @@ public class MainWindowTests
             screen.Click(period + "   ›");
             var dialog = Assert.Single(screen.Window.OwnedWindows);
             Assert.Equal(period + "明细", dialog.Title);
-            var sections = dialog.GetLogicalDescendants().OfType<Expander>().ToList();
-            Assert.Equal(10, sections.Count);
-            foreach (var section in sections)
+            var items = dialog.GetLogicalDescendants().OfType<Button>().Where(b => b.Tag is string).ToList();
+            Assert.Equal(8, items.Count);
+
+            // 依次点开每一项，收集右侧明细里的文字；流水行把四列拼成一行。
+            var lines = new List<string>();
+            foreach (var item in items)
             {
-                section.IsExpanded = true;
-                Assert.IsType<StackPanel>(section.Content);
+                item.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var panel = dialog.GetLogicalDescendants().OfType<StackPanel>().Single(p => p.Name == "PeriodLines");
+                Assert.NotEmpty(panel.Children);
+                lines.AddRange(panel.Children.Select(line => string.Join("  ",
+                    line.GetLogicalDescendants().Prepend(line).OfType<TextBlock>().Select(t => t.Text))));
             }
 
-            var labels = dialog.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
-            Assert.Contains(labels, t => t.Contains(Contract) && t.Contains("分摊成本"));
-            Assert.Contains(labels, t => t.Contains("XYZ") && t.Contains("现金股息"));
-            Assert.Contains(labels, t => t.Contains("XYZ") && t.Contains("预扣税"));
-            Assert.Equal(period == "2026 全年", labels.Any(t => t.Contains("再投资股息")));
+            Assert.Contains(lines, t => t.Contains(Contract) && t.Contains("分摊成本"));
+            Assert.Contains(lines, t => t.Contains("XYZ") && t.Contains("现金股息"));
+            Assert.Contains(lines, t => t.Contains("XYZ") && t.Contains("预扣税"));
+            Assert.Equal(period == "2026 全年", lines.Any(t => t.Contains("再投资股息")));
             dialog.Close();
         }
 
         screen.CheckRows(13);
         Assert.Equal(saved, scroll.Offset);
+    }
+
+    [AvaloniaFact]
+    public void PeriodUnrealizedChangesSortByAmountAndReturn()
+    {
+        // ABC 浮盈 31.50、收益率 300%；XYZ 浮盈 40、收益率 200%。
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 40, ["XYZ"] = 30 });
+        screen.Click("月度汇总");
+        screen.Click("2026 全年   ›");
+        var dialog = Assert.Single(screen.Window.OwnedWindows);
+
+        void Press(Func<Button, bool> match) =>
+            dialog.GetLogicalDescendants().OfType<Button>().Single(match)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        string[] Symbols()
+        {
+            var panel = dialog.GetLogicalDescendants().OfType<StackPanel>().Single(p => p.Name == "PeriodLines");
+            return [.. panel.Children.Skip(1).Select(line => line.GetLogicalDescendants().OfType<TextBlock>().First().Text!)];
+        }
+
+        Press(b => Equals(b.Tag, "未实现盈亏变动"));
+        Assert.Equal(["XYZ", "ABC"], Symbols());
+        Press(b => b.Name == "SortPeriodChange");
+        Assert.Equal(["ABC", "XYZ"], Symbols());
+        Press(b => b.Name == "SortPeriodRate");
+        Assert.Equal(["ABC", "XYZ"], Symbols());
+        Press(b => b.Name == "SortPeriodRate");
+        Assert.Equal(["XYZ", "ABC"], Symbols());
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
+    public void PeriodIncomeAndClosingsAreGroupedBySymbol()
+    {
+        using var screen = new Screen();
+        screen.Click("月度汇总");
+        screen.Click("2026 全年   ›");
+        var dialog = Assert.Single(screen.Window.OwnedWindows);
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, "股息及其他"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var groups = dialog.GetLogicalDescendants().OfType<Button>().Where(b => b.Name == "SymbolGroup").ToList();
+
+        string[] Texts(Button button) =>
+            [.. ((Grid)button.Content!).Children.Select(c => ((TextBlock)c).Text!)];
+
+        // XYZ 股息 1.00 扣税 0.10；ABC 再投资股息 0.50。
+        Assert.Equal(["▸  XYZ", "2 笔", "+0.90"], Texts(groups[0]));
+        Assert.Equal(["▸  ABC", "1 笔", "+0.50"], Texts(groups[1]));
+        var lines = (StackPanel)((StackPanel)groups[0].Parent!).Children[1];
+        Assert.False(lines.IsVisible);
+        groups[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(lines.IsVisible);
+        Assert.Equal("▾  XYZ", Texts(groups[0])[0]);
+
+        // 已实现盈亏只有到期的期权，开仓收入 2.00。
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, "已实现交易盈亏"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var closing = dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "SymbolGroup");
+        Assert.Equal(["▸  " + Contract, "1 笔", "+2.00"], Texts(closing));
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
+    public void PeriodQuantityChangesListOpeningAndClosingQuantities()
+    {
+        using var screen = new Screen();
+        screen.Click("月度汇总");
+        screen.Click("2026 全年   ›");
+        var dialog = Assert.Single(screen.Window.OwnedWindows);
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Tag, "持仓数量变化"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var panel = dialog.GetLogicalDescendants().OfType<StackPanel>().Single(p => p.Name == "PeriodLines");
+        var rows = panel.Children.Skip(1)
+            .Select(line => line.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text!).ToArray())
+            .ToList();
+
+        // 年初空仓；ABC 买入 1 股，再投资 0.05 股。
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(["ABC", "0", "1.05", "+1.05"], rows[0]);
+        Assert.Equal(["XYZ", "0", "2", "+2"], rows[1]);
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
+    public void PeriodEndValueListsCashAndSharesAndSorts()
+    {
+        // ABC 1.05 股市值 42，XYZ 2 股市值 60，现金 172.90，估值 274.90。
+        using var screen = new Screen(prices: new Dictionary<string, decimal> { ["ABC"] = 40, ["XYZ"] = 30 });
+        screen.Click("月度汇总");
+        screen.Click("2026 全年   ›");
+        var dialog = Assert.Single(screen.Window.OwnedWindows);
+
+        void Press(Func<Button, bool> match) =>
+            dialog.GetLogicalDescendants().OfType<Button>().Single(match)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        List<string[]> Rows()
+        {
+            var panel = dialog.GetLogicalDescendants().OfType<StackPanel>().Single(p => p.Name == "PeriodLines");
+            // 前两行是饼图和表头。
+            return [.. panel.Children.Skip(2)
+                .Select(line => line.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text!).ToArray())];
+        }
+
+        string Share(decimal amount) => (amount / 274.90m).ToString("P2");
+
+        Press(b => Equals(b.Tag, "期末估值"));
+        var rows = Rows();
+        Assert.Equal(["持仓合计", "", "102.00", Share(102)], rows[0]);
+        Assert.Equal(["现金", "", "172.90", Share(172.90m)], rows[1]);
+        Assert.Equal(["XYZ", "2", "60.00", Share(60)], rows[2]);
+        Assert.Equal(["ABC", "1.05", "42.00", Share(42)], rows[3]);
+        Assert.Single(dialog.GetLogicalDescendants().OfType<DockPanel>(), p => p.Name == "AllocationChart");
+        Press(b => b.Name == "SortValueAmount");
+        Assert.Equal("ABC", Rows()[2][0]);
+        Press(b => b.Name == "SortValueShare");
+        Assert.Equal("XYZ", Rows()[2][0]);
+        Press(b => b.Name == "SortValueShare");
+        Assert.Equal("ABC", Rows()[2][0]);
+        dialog.Close();
     }
 
     [AvaloniaFact]

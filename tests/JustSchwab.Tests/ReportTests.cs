@@ -15,6 +15,31 @@ public class ReportTests
         new(Day, action, code, quantity, 0, cents, "", "CSV");
 
     [Fact]
+    public void AllocationSlicesSkipNegativesAndMergeSmallHoldings()
+    {
+        // 10 个多头市值 10 到 100，一个空头，现金 5。
+        var holdings = new List<HoldingRow>();
+        for (var i = 1; i <= 10; i++)
+        {
+            holdings.Add(new HoldingRow(new Position($"S{i:00}"), 1, i * 10, null));
+        }
+
+        holdings.Add(new HoldingRow(new Position("SHORT"), 1, -50, null));
+
+        var slices = Valuation.BuildAllocationSlices(5, holdings);
+
+        Assert.Equal(Valuation.MaxAllocationSlices, slices.Count);
+        Assert.Equal("S10", slices[0].Name);
+        Assert.Equal("现金", slices[^2].Name);
+        Assert.Equal("其他", slices[^1].Name);
+        // S01 到 S04 合并。
+        Assert.Equal(100, slices[^1].Value);
+        Assert.Equal(555, slices.Sum(slice => slice.Value));
+        Assert.DoesNotContain(slices, slice => slice.Name == "SHORT");
+        Assert.Empty(Valuation.BuildAllocationSlices(-1, []));
+    }
+
+    [Fact]
     public void MonthlyProfitOffsetsPriorGainsOnSaleAndExcludesDeposits()
     {
         var february = Day.AddMonths(1);

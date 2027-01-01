@@ -165,7 +165,7 @@ internal partial class MainWindow
     {
         var title = row.IsYear ? $"{row.Month.End.Year} 全年" : row.Month.End.ToString("yyyy-MM");
         var link = CreateTaskButton(title + "   ›", () =>
-            ShowDialogAsync(title + "明细", BuildPeriodDetails(row), "关闭", cancel: false));
+            ShowDialogAsync(title + "明细", BuildPeriodDetails(row), "关闭", cancel: false, width: PeriodDialogWidth));
         link.Foreground = Link;
         link.Background = Brushes.Transparent;
         link.Padding = new Thickness(0, 5);

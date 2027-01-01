@@ -111,7 +111,8 @@ internal static class MonthlyReport
             after.Transfers.Skip(before.Transfers.Count),
             after.Closings.Skip(before.Closings.Count),
             after.Distributions.Skip(before.Distributions.Count),
-            row.Trades.Where(t => t.FeeInCents.HasValue),
+            // 手续费为 0 的流水对合计没有贡献，不列入明细。
+            row.Trades.Where(t => t.FeeInCents.GetValueOrDefault() != 0),
             changes);
     }
 }

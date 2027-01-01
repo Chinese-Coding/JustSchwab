@@ -11,11 +11,19 @@ internal static class BreakdownReport
 
     /// <summary>按证券列出税后分配，最近发生的在前。</summary>
     public static List<BreakdownGroup<Trade>> GroupIncome(Book book) =>
-        Group(Enumerable.Reverse(book.Distributions), t => t.Symbol, t => t.NetAmountInDollars);
+        GroupBySymbol(Enumerable.Reverse(book.Distributions));
+
+    /// <summary>按证券汇总流水净额，分组与明细保持输入顺序。</summary>
+    public static List<BreakdownGroup<Trade>> GroupBySymbol(IEnumerable<Trade> trades) =>
+        Group(trades, t => t.Symbol, t => t.NetAmountInDollars);
 
     /// <summary>按证券列出平仓盈亏，最近平仓的在前。</summary>
     public static List<BreakdownGroup<TradeClosing>> GroupClosings(Book book) =>
-        Group(Enumerable.Reverse(book.Closings), c => c.Trade.Symbol, c => c.Gain);
+        GroupClosingsBySymbol(Enumerable.Reverse(book.Closings));
+
+    /// <summary>按证券汇总平仓盈亏，分组与明细保持输入顺序。</summary>
+    public static List<BreakdownGroup<TradeClosing>> GroupClosingsBySymbol(IEnumerable<TradeClosing> closings) =>
+        Group(closings, c => c.Trade.Symbol, c => c.Gain);
 
     /// <summary>分组与明细均按输入中的首次出现顺序排列。</summary>
     private static List<BreakdownGroup<T>> Group<T>(IEnumerable<T> rows, Func<T, string> key, Func<T, decimal> amount)

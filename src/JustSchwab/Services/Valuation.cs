@@ -34,6 +34,69 @@ internal static class Valuation
         return total;
     }
 
+    /// <summary>某项金额占账户估值的比例。估值缺失或不为正时返回 null。</summary>
+    public static decimal? CalculateAccountShare(decimal? amount, decimal? accountValue) =>
+        accountValue > 0 ? amount / accountValue : null;
+
+    /// <summary>资产占比图最多分几块，再多颜色和图例就难以分辨。</summary>
+    public const int MaxAllocationSlices = 8;
+
+    /// <summary>
+    /// 把现金和持仓市值分成占比图的各块，金额从大到小。只计正值：负现金和空头市值无法画进饼图。
+    /// 证券过多时，较小的持仓合并为排在最后的“其他”，现金始终单列。
+    /// </summary>
+    public static List<AllocationSlice> BuildAllocationSlices(decimal cash, IEnumerable<HoldingRow> holdings)
+    {
+        var parts = new List<(string Name, decimal Value)>();
+        foreach (var holding in holdings)
+        {
+            if (holding.Value is { } value && value > 0)
+            {
+                parts.Add((holding.Position.Symbol, value));
+            }
+        }
+
+        parts.Sort((left, right) => right.Value.CompareTo(left.Value));
+        var others = 0m;
+        var room = cash > 0 ? MaxAllocationSlices - 1 : MaxAllocationSlices;
+        if (parts.Count > room)
+        {
+            // 留一块给“其他”。
+            var kept = room - 1;
+            for (var i = kept; i < parts.Count; i++)
+            {
+                others += parts[i].Value;
+            }
+
+            parts.RemoveRange(kept, parts.Count - kept);
+        }
+
+        if (cash > 0)
+        {
+            parts.Add(("现金", cash));
+            parts.Sort((left, right) => right.Value.CompareTo(left.Value));
+        }
+
+        if (others > 0)
+        {
+            parts.Add(("其他", others));
+        }
+
+        var total = 0m;
+        foreach (var part in parts)
+        {
+            total += part.Value;
+        }
+
+        var slices = new List<AllocationSlice>();
+        foreach (var part in parts)
+        {
+            slices.Add(new AllocationSlice(part.Name, part.Value, part.Value / total));
+        }
+
+        return slices;
+    }
+
     /// <summary>
     /// 从一份报价表取价的函数。
     /// </summary>

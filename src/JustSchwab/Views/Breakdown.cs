@@ -52,13 +52,13 @@ internal partial class MainWindow
     }
 
     /// <summary>
-    /// 明细中的一行：左边说明，右边金额。
+    /// 明细中的一行：左边说明，右边金额。isProfit=false 用于现金、估值等非盈亏金额，不按正负着色。
     /// </summary>
-    private static Control CreateDetailLine(string text, decimal? value, bool bold = false)
+    private static Control CreateDetailLine(string text, decimal? value, bool bold = false, bool isProfit = true)
     {
         var line = new DockPanel { Margin = new Thickness(0, 4) };
         var amount = CreateLabel(FormatAmount(value), bold ? 16 : 14);
-        amount.Foreground = value == null ? Muted : value < 0 ? Loss : Green;
+        amount.Foreground = value == null ? Muted : !isProfit ? Ink : value < 0 ? Loss : Green;
         var caption = CreateLabel(text, bold ? 15 : 13);
         caption.TextWrapping = TextWrapping.Wrap;
         caption.Margin = new Thickness(0, 0, 12, 0);

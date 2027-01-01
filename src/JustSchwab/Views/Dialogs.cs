@@ -15,12 +15,13 @@ internal partial class MainWindow
     /// <summary>
     /// 通用弹窗。点确定时执行 apply；apply 抛异常则在弹窗内显示错误且不关闭。
     /// </summary>
-    private Task<bool> ShowDialogAsync(string title, Control body, string ok, Action? apply = null, bool cancel = true)
+    private Task<bool> ShowDialogAsync(string title, Control body, string ok, Action? apply = null, bool cancel = true,
+        double width = 550)
     {
         var win = new Window
         {
             Title = title,
-            Width = 550,
+            Width = width,
             SizeToContent = SizeToContent.Height,
             MaxHeight = 730,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
