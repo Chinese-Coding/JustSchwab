@@ -365,12 +365,12 @@ internal partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 跳到交易流水页，可按证券或月份过滤。
+    /// 跳到交易流水页，按证券过滤。
     /// </summary>
-    private void OpenLedger(string? code = null, string? period = null)
+    private void OpenLedger(string code)
     {
         var source = new NavigationOrigin(_page, _search.Text, [.. _categories], _scroll.Offset);
-        NavigateTo(2, code, period, source);
+        NavigateTo(2, code, source);
     }
 
     /// <summary>从流水明细返回之前的页面和筛选状态。</summary>
@@ -390,7 +390,7 @@ internal partial class MainWindow : Window
     /// <summary>
     /// 切换页面并重置筛选条件。_navigating 为 true 时，控件变化事件不会重复触发刷新。
     /// </summary>
-    private void NavigateTo(int i, string? code = null, string? period = null, NavigationOrigin? from = null, NavigationOrigin? restore = null)
+    private void NavigateTo(int i, string? code = null, NavigationOrigin? from = null, NavigationOrigin? restore = null)
     {
         _navigating = true;
         try
@@ -407,14 +407,7 @@ internal partial class MainWindow : Window
             }
 
             _activity.SelectedIndex = 0;
-            if (period == null)
-            {
-                _month.SelectedIndex = 0;
-            }
-            else
-            {
-                _month.SelectedItem = period;
-            }
+            _month.SelectedIndex = 0;
         }
         finally
         {

@@ -39,7 +39,9 @@ internal record MonthBook(DateOnly End, Book Book, bool IsCurrent)
 /// <param name="Cash">期末现金。</param>
 /// <param name="Fees">期间手续费；没有任何手续费记录时为 null。</param>
 /// <param name="Value">期末账户估值；缺价格或有待核对项时为 null。</param>
-/// <param name="TotalProfit">期末估值减期初估值，再扣除期间净入金。</param>
+/// <param name="Opening">期初账本。</param>
+/// <param name="OpeningValue">期初估值。</param>
+/// <param name="Trades">期间全部流水。</param>
 /// <param name="Rate">期间收益率，不年化；无法计算时为 null。</param>
 internal record MonthlyReportRow(
     MonthBook Month,
@@ -50,10 +52,15 @@ internal record MonthlyReportRow(
     decimal Cash,
     decimal? Fees,
     decimal? Value,
-    decimal? TotalProfit,
+    MonthBook Opening,
+    decimal? OpeningValue,
+    IReadOnlyList<Trade> Trades,
     double? Rate
 )
 {
+    /// <summary>扣除净入金后的账户价值变动。</summary>
+    public decimal? TotalProfit => Value - OpeningValue - NetDeposit;
+
     /// <summary>当期已实现交易盈亏和税后分配之和。</summary>
     public decimal RealizedTotal => Realized + Income;
 
@@ -63,3 +70,18 @@ internal record MonthlyReportRow(
 
 /// <summary>按收入类型或证券汇总的金额及对应明细。</summary>
 internal record BreakdownGroup<T>(string Key, decimal Total, List<T> Items);
+
+/// <summary>证券在期初和期末的持仓。未持有时浮盈为零，持有但缺价时未知。</summary>
+internal record HoldingChange(string Symbol, HoldingRow? Opening, HoldingRow? Closing)
+{
+    public decimal? Change => (Closing == null ? 0m : Closing.Floating) - (Opening == null ? 0m : Opening.Floating);
+}
+
+/// <summary>当期分类流水和持仓变动。</summary>
+internal record PeriodDetails(
+    IEnumerable<Trade> Transfers,
+    IEnumerable<TradeClosing> Closings,
+    IEnumerable<Trade> Distributions,
+    IEnumerable<Trade> Fees,
+    List<HoldingChange> Holdings
+);

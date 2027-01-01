@@ -54,11 +54,11 @@ internal partial class MainWindow
     /// <summary>
     /// 明细中的一行：左边说明，右边金额。
     /// </summary>
-    private static Control CreateDetailLine(string text, decimal value, bool bold = false)
+    private static Control CreateDetailLine(string text, decimal? value, bool bold = false)
     {
         var line = new DockPanel { Margin = new Thickness(0, 4) };
         var amount = CreateLabel(FormatAmount(value), bold ? 16 : 14);
-        amount.Foreground = value < 0 ? Loss : Green;
+        amount.Foreground = value == null ? Muted : value < 0 ? Loss : Green;
         var caption = CreateLabel(text, bold ? 15 : 13);
         caption.TextWrapping = TextWrapping.Wrap;
         caption.Margin = new Thickness(0, 0, 12, 0);
@@ -70,6 +70,16 @@ internal partial class MainWindow
         Dock(line, amount, Avalonia.Controls.Dock.Right);
         line.Children.Add(caption);
         return line;
+    }
+
+    /// <summary>逐笔平仓盈亏和分摊成本。</summary>
+    private static Control CreateClosingLine(TradeClosing closing, bool showSymbol = false)
+    {
+        var trade = closing.Trade;
+        var symbol = showSymbol ? trade.Symbol + "   " : "";
+        return CreateDetailLine(
+            $"{trade.TradeDate:yyyy-MM-dd}   {symbol}{GetActionName(trade.Action)}   × {FormatQuantity(closing.Quantity)}\n" +
+            $"净额 {FormatAmount(trade.NetAmountInDollars)}    分摊成本 {FormatAmount(closing.Cost)}", closing.Gain);
     }
 
     /// <summary>
@@ -117,10 +127,7 @@ internal partial class MainWindow
                 var lines = new StackPanel { Spacing = 6 };
                 foreach (var c in group.Items)
                 {
-                    var t = c.Trade;
-                    lines.Children.Add(CreateDetailLine(
-                        $"{t.TradeDate:yyyy-MM-dd}   {GetActionName(t.Action)}   × {FormatQuantity(c.Quantity)}\n净额 {FormatAmount(t.NetAmountInDollars)}    分摊成本 {FormatAmount(c.Cost)}",
-                        c.Gain));
+                    lines.Children.Add(CreateClosingLine(c));
                 }
 
                 Section(group.Key, group.Total, lines);

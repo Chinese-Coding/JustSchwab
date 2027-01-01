@@ -212,7 +212,7 @@ public class MainWindowTests
         Assert.NotEqual("—", Cell(13, 6));
         Assert.NotEqual("—", Cell(13, 10));
         Assert.NotEqual("—", Cell(1, 10));
-        Assert.Equal("2026 全年", Cell(1, 0));
+        Assert.Equal("2026 全年   ›", Cell(1, 0));
     }
 
     [AvaloniaFact]
@@ -346,7 +346,7 @@ public class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void MonthlyLinkRestoresScrollPosition()
+    public void MonthlyAndAnnualLinksOpenExpandableDetailsInPlace()
     {
         using var screen = new Screen();
         screen.Click("月度汇总");
@@ -354,11 +354,27 @@ public class MainWindowTests
         var scroll = screen.Find<ScrollViewer>("TableScroll");
         scroll.Offset = new Vector(0, 100);
         var saved = scroll.Offset;
-        screen.Click("2026-02   ›");
-        Assert.Equal("2026-02", screen.Find<ComboBox>("MonthFilter").SelectedItem);
-        screen.Find<ComboBox>("ActivityFilter").SelectedItem = "分红";
-        screen.CheckRows(1);
-        screen.Click("← 返回月度汇总");
+        foreach (var period in new[] { "2026-02", "2026 全年" })
+        {
+            screen.Click(period + "   ›");
+            var dialog = Assert.Single(screen.Window.OwnedWindows);
+            Assert.Equal(period + "明细", dialog.Title);
+            var sections = dialog.GetLogicalDescendants().OfType<Expander>().ToList();
+            Assert.Equal(10, sections.Count);
+            foreach (var section in sections)
+            {
+                section.IsExpanded = true;
+                Assert.IsType<StackPanel>(section.Content);
+            }
+
+            var labels = dialog.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+            Assert.Contains(labels, t => t.Contains(Contract) && t.Contains("分摊成本"));
+            Assert.Contains(labels, t => t.Contains("XYZ") && t.Contains("现金股息"));
+            Assert.Contains(labels, t => t.Contains("XYZ") && t.Contains("预扣税"));
+            Assert.Equal(period == "2026 全年", labels.Any(t => t.Contains("再投资股息")));
+            dialog.Close();
+        }
+
         screen.CheckRows(13);
         Assert.Equal(saved, scroll.Offset);
     }

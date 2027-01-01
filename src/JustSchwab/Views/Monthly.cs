@@ -27,7 +27,8 @@ internal partial class MainWindow
     /// </summary>
     /// <param name="month">要估值的月份。</param>
     /// <returns>按代码取价的函数。</returns>
-    private Func<string, decimal?> CreatePriceLookup(MonthBook month) => Valuation.CreateMonthPriceLookup(month, _prices, _closes);
+    private Func<string, decimal?> CreatePriceLookup(MonthBook month) =>
+        Valuation.CreateMonthPriceLookup(month, _prices, _closes);
 
     /// <summary>
     /// “补齐历史价格”按钮，只创建一次。
@@ -148,50 +149,32 @@ internal partial class MainWindow
     /// <returns>每行的单元格，文字或控件。</returns>
     private List<object[]> BuildMonthlyRows()
     {
-        var table = new List<object[]>();
-        foreach (var row in MonthlyReport.Build(_rows, _today(), CreatePriceLookup))
-        {
-            Control name;
-            object valueCell;
-            if (row.IsYear)
-            {
-                var title = CreateLabel($"{row.Month.End.Year} 全年");
-                title.FontWeight = FontWeight.Bold;
-                name = title;
-                valueCell = FormatAmount(row.Value);
-            }
-            else
-            {
-                name = CreateMonthLink(row.Month);
-                valueCell = CreateEstimateCell(row.Month, row.Value);
-            }
-
-            table.Add(
+        return (from row in MonthlyReport.Build(_rows, _today(), CreatePriceLookup)
+            let name = CreatePeriodLink(row)
+            let valueCell = row.IsYear ? FormatAmount(row.Value) : CreateEstimateCell(row.Month, row.Value)
+            select (object[])
             [
-                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income), FormatAmount(row.RealizedTotal),
-                FormatAmount(row.UnrealizedChange), FormatAmount(row.TotalProfit), FormatAmount(row.Cash),
-                FormatAmount(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
-            ]);
-        }
-
-        return table;
+                name, FormatAmount(row.NetDeposit), FormatAmount(row.Realized), FormatAmount(row.Income),
+                FormatAmount(row.RealizedTotal), FormatAmount(row.UnrealizedChange), FormatAmount(row.TotalProfit),
+                FormatAmount(row.Cash), FormatAmount(row.Fees), valueCell, row.Rate?.ToString("P2") ?? "—"
+            ]).ToList();
     }
 
-    /// <summary>
-    /// 跳到交易流水页并按月份过滤的链接。
-    /// </summary>
-    /// <param name="month">链接对应的月份。</param>
-    /// <returns>按钮控件。</returns>
-    private Button CreateMonthLink(MonthBook month)
+    /// <summary>月份和全年合计都可查看明细，无流水时仍能查看持仓变化。</summary>
+    private Button CreatePeriodLink(MonthlyReportRow row)
     {
-        var key = month.End.ToString("yyyy-MM");
-        var jump = CreateButton(key + "   ›", () => OpenLedger(period: key));
-        jump.Foreground = Link;
-        jump.Background = Brushes.Transparent;
-        jump.Padding = new Thickness(0, 5);
-        // 流水页的月份下拉框只有发生过交易的月份。
-        jump.IsEnabled = _rows.Any(t => t.TradeDate.ToString("yyyy-MM") == key);
-        return jump;
+        var title = row.IsYear ? $"{row.Month.End.Year} 全年" : row.Month.End.ToString("yyyy-MM");
+        var link = CreateTaskButton(title + "   ›", () =>
+            ShowDialogAsync(title + "明细", BuildPeriodDetails(row), "关闭", cancel: false));
+        link.Foreground = Link;
+        link.Background = Brushes.Transparent;
+        link.Padding = new Thickness(0, 5);
+        if (row.IsYear)
+        {
+            link.FontWeight = FontWeight.Bold;
+        }
+
+        return link;
     }
 
     /// <summary>

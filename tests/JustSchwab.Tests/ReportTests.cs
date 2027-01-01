@@ -33,10 +33,64 @@ public class ReportTests
         Assert.Equal(0m, rows[0].UnrealizedChange);
         Assert.Equal(4m, rows[0].TotalProfit);
 
+        var details = MonthlyReport.BuildDetails(rows[1], _ => _ => 12m);
+        Assert.Equal(50m, Assert.Single(details.Transfers).NetAmountInDollars);
+        Assert.Equal(3m, Assert.Single(details.Closings).Gain);
+        Assert.Equal(1m, Assert.Single(details.Distributions).NetAmountInDollars);
+        var sold = Assert.Single(details.Holdings);
+        Assert.Null(sold.Closing);
+        Assert.Equal(-2m, sold.Change);
+
         var missing = MonthlyReport.Build(trades, february, _ => _ => null);
         Assert.Null(missing[1].UnrealizedChange);
         Assert.Null(missing[1].TotalProfit);
         Assert.Equal(4m, missing[0].TotalProfit);
+    }
+
+    /// <summary>无流水月份也显示持仓，全年变动从上年末算起，缺价保留未知。</summary>
+    [Fact]
+    public void PeriodHoldingsUseOpeningAndClosingQuotes()
+    {
+        Trade[] trades = [
+            Row("Buy", -1000, 1) with { TradeDate = Day.AddMonths(-1) },
+            Row("Cash Dividend", 25)
+        ];
+        Func<string, decimal?> Prices(MonthBook month) => _ => month.End.Month switch
+        {
+            12 => 12m,
+            1 => 9m,
+            2 => 8m,
+            _ => null
+        };
+
+        var rows = MonthlyReport.Build(trades, Day.AddMonths(2), Prices);
+        var february = MonthlyReport.BuildDetails(rows[2], Prices);
+        Assert.Empty(february.Distributions);
+        var holding = Assert.Single(february.Holdings);
+        Assert.Equal(-1m, holding.Change);
+        Assert.Equal(-2m, holding.Closing!.Floating);
+        Assert.Equal(-0.2m, holding.Closing.Return);
+        var annual = MonthlyReport.BuildDetails(rows[0], Prices);
+        Assert.Single(annual.Distributions);
+        var missing = Assert.Single(annual.Holdings);
+        Assert.Equal(2m, missing.Opening!.Floating);
+        Assert.Null(missing.Change);
+        Assert.Null(missing.Closing!.Return);
+    }
+
+    /// <summary>预录下月交易时，期初浮盈与本月估值都用当前报价。</summary>
+    [Fact]
+    public void FuturePeriodKeepsCurrentOpeningQuote()
+    {
+        Trade[] trades = [
+            Row("Buy", -1000, 1),
+            Row("Wire Received", 500) with { TradeDate = Day.AddMonths(1) }
+        ];
+        Func<string, decimal?> Prices(MonthBook month) => _ => month.IsCurrent ? 12m : null;
+        var rows = MonthlyReport.Build(trades, Day, Prices);
+        var details = MonthlyReport.BuildDetails(rows[1], Prices);
+        Assert.Equal(0m, Assert.Single(details.Holdings).Change);
+        Assert.Equal(0m, rows[1].UnrealizedChange);
     }
 
     /// <summary>平仓收益抵减回本价，账户盈亏扣除净入金。</summary>

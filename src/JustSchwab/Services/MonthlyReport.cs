@@ -14,7 +14,8 @@ internal static class MonthlyReport
     /// <param name="Book">上一段结束时的账本。</param>
     /// <param name="Value">上一段结束时的账户估值。</param>
     /// <param name="End">上一段结束的日期。</param>
-    private record Opening(Book Book, decimal? Value, DateOnly End);
+    /// <param name="IsCurrent">该时点是否采用当前报价。</param>
+    private record Opening(Book Book, decimal? Value, DateOnly End, bool IsCurrent);
 
     /// <summary>
     /// 生成月度汇总表。
@@ -29,7 +30,7 @@ internal static class MonthlyReport
     {
         var result = new List<MonthlyReportRow>();
         // 第一个月之前账户是空的。
-        var previous = new Opening(new Book([]), 0m, DateOnly.MinValue);
+        var previous = new Opening(new Book([]), 0m, DateOnly.MinValue, false);
         foreach (var year in Valuation.BuildMonthlyBooks(rows, today).GroupBy(m => m.End.Year))
         {
             var yearOpening = previous;
@@ -37,10 +38,10 @@ internal static class MonthlyReport
             foreach (var month in year)
             {
                 var value = month.CalculateValue(priceAt(month));
-                var start = previous.End == DateOnly.MinValue ? month.End.AddMonths(-1) : previous.End;
+                var start = previous.End == DateOnly.MinValue ? Valuation.GetMonthEnd(month.End.AddMonths(-1)) : previous.End;
                 List<Trade> trades = [.. rows.Where(t => t.TradeDate > start && t.TradeDate <= month.End)];
                 block.Add(CreateRow(month, false, previous with { End = start }, value, trades, today));
-                previous = new Opening(month.Book, value, month.End);
+                previous = new Opening(month.Book, value, month.End, month.IsCurrent);
             }
 
             var yearStart = new DateOnly(year.Key - 1, 12, 31);
@@ -79,7 +80,38 @@ internal static class MonthlyReport
         var netDeposit = after.NetDeposits - before.NetDeposits;
         return new MonthlyReportRow(
             month, isYear, netDeposit, after.RealizedGain - before.RealizedGain,
-            after.Income - before.Income, after.Cash, fees, endValue, endValue - opening.Value - netDeposit, rate
+            after.Income - before.Income, after.Cash, fees, endValue, new MonthBook(opening.End, before, opening.IsCurrent),
+            opening.Value, trades, rate
         );
+    }
+
+    /// <summary>从累计账本截取本期明细，平仓成本沿用完整交易历史。</summary>
+    public static PeriodDetails BuildDetails(MonthlyReportRow row, Func<MonthBook, Func<string, decimal?>> priceAt)
+    {
+        var before = row.Opening.Book;
+        var after = row.Month.Book;
+        var opening = Portfolio.GetHoldings(before, priceAt(row.Opening));
+        var closing = Portfolio.GetHoldings(after, priceAt(row.Month));
+        var previous = opening.ToDictionary(h => h.Position.Symbol);
+        var changes = new List<HoldingChange>();
+        foreach (var holding in closing)
+        {
+            var symbol = holding.Position.Symbol;
+            previous.Remove(symbol, out var start);
+            changes.Add(new HoldingChange(symbol, start, holding));
+        }
+
+        // 已清仓证券也要抵消期初的浮盈浮亏。
+        foreach (var (symbol, start) in previous)
+        {
+            changes.Add(new HoldingChange(symbol, start, null));
+        }
+
+        return new PeriodDetails(
+            after.Transfers.Skip(before.Transfers.Count),
+            after.Closings.Skip(before.Closings.Count),
+            after.Distributions.Skip(before.Distributions.Count),
+            row.Trades.Where(t => t.FeeInCents.HasValue),
+            changes);
     }
 }

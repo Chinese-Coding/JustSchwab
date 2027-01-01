@@ -32,9 +32,12 @@ internal static class Portfolio
     /// <param name="book">账本。</param>
     /// <param name="prices">代码到当前报价。</param>
     /// <returns>每个持仓一行。</returns>
-    public static List<HoldingRow> GetHoldings(Book book, IReadOnlyDictionary<string, decimal> prices)
+    public static List<HoldingRow> GetHoldings(Book book, IReadOnlyDictionary<string, decimal> prices) =>
+        GetHoldings(book, Valuation.CreatePriceLookup(prices));
+
+    /// <summary>按指定时点的取价函数计算持仓。</summary>
+    public static List<HoldingRow> GetHoldings(Book book, Func<string, decimal?> priceFor)
     {
-        var priceFor = Valuation.CreatePriceLookup(prices);
         var priced = new List<HoldingRow>();
         var longValue = 0m;
         foreach (var position in book.GetOpenPositions())
