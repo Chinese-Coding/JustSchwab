@@ -18,6 +18,7 @@ internal static class LoggerExtensions
     {
         return error switch
         {
+            SftpException sftp => sftp.Message,
             HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status}",
             HttpRequestException http => $"HTTP {http.HttpRequestError}",
             Microsoft.Data.Sqlite.SqliteException sql => $"SQLite {sql.SqliteExtendedErrorCode}",

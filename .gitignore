@@ -497,3 +497,9 @@ $RECYCLE.BIN/
 *.expired.json
 /appearance.txt
 /quotes.offline
+JustSchwab-backup.key
+*.jsbak
+backup.host
+backup.receipt
+backup.host.tmp
+backup.receipt.tmp

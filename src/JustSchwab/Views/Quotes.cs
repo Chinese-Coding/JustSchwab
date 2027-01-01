@@ -8,8 +8,7 @@ namespace JustSchwab.Views;
 /// <summary>持仓报价的刷新与状态显示。</summary>
 internal partial class MainWindow
 {
-    // 这个文件存在表示用户关闭了“启动时更新”。
-    private static readonly string Offline = Path.Combine(Program.Root, "quotes.offline");
+    private readonly SettingsService _settings;
     private readonly TextBlock _quoteStatus = CreateLabel("", 12);
     private readonly Button _refresh;
     private Dictionary<string, string> _quoteTimes = new();
@@ -26,19 +25,12 @@ internal partial class MainWindow
         {
             try
             {
-                if (auto.IsChecked == true)
-                {
-                    File.Delete(Offline);
-                }
-                else
-                {
-                    await File.WriteAllTextAsync(Offline, "");
-                }
-
+                _settings.Save(_settings.Current with { Quotes = new() { Offline = auto.IsChecked != true } });
                 _logger.LogInformation("启动时更新报价：{Status}", auto.IsChecked == true ? "开启" : "关闭");
             }
             catch (Exception ex)
             {
+                auto.IsChecked = !_settings.Current.Quotes.Offline;
                 _logger.LogFailure("无法保存行情偏好", ex);
                 await ShowMessageAsync("无法保存行情偏好", ex.Message);
             }
@@ -54,11 +46,19 @@ internal partial class MainWindow
         var controls = CreateRowPanel(CreateThemePicker(), auto, _refresh);
         controls.Margin = new Thickness(12, 0, 0, 0);
         Dock(footer, controls, Avalonia.Controls.Dock.Right);
+        _backupWarning.Foreground = Loss;
+        _backupWarning.IsVisible = false;
+        if (_backup != null)
+        {
+            _backup.StatusChanged += ShowBackupStatus;
+            Closed += (_, _) => _backup.StatusChanged -= ShowBackupStatus;
+        }
+
         footer.Children.Add(new StackPanel
         {
             Spacing = 2,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Children = { _status, _quoteStatus }
+            Children = { _status, _quoteStatus, _backupWarning }
         });
         Dock(root, footer, Avalonia.Controls.Dock.Bottom);
         Closed += (_, _) => _closed = true;

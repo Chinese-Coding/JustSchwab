@@ -247,6 +247,49 @@ public sealed class DataToolsTests : IDisposable
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
+    /// <summary>默认不启用云端备份，打开后取消不会创建密钥或启动上传。</summary>
+    [AvaloniaFact]
+    public void BackupDialogDefaultsToDisabled()
+    {
+        using var services = Program.BuildServices(At("ledger.sqlite"), _folder);
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        _ = window.ShowBackupSettingsAsync();
+        var dialog = Assert.Single(window.OwnedWindows);
+        Assert.Equal("自动备份", dialog.Title);
+        var controls = dialog.GetLogicalDescendants().ToList();
+        var upload = Assert.Single(controls.OfType<Button>(), b => b.Content as string == "立即备份");
+        Assert.False(upload.IsEnabled);
+        dialog.Close(false);
+        window.Close();
+        Assert.False(File.Exists(At(BackupArchive.KeyName)));
+    }
+
+    [AvaloniaFact]
+    public async Task BackupDialogSavesCustomIntervalAsync()
+    {
+        using var services = Program.BuildServices(At("ledger.sqlite"), _folder);
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        var editing = window.ShowBackupSettingsAsync();
+        var dialog = Assert.Single(window.OwnedWindows);
+        var controls = dialog.GetLogicalDescendants().ToList();
+        var interval = Assert.Single(controls.OfType<ComboBox>());
+        interval.SelectedIndex = interval.ItemCount - 1;
+        var custom = Assert.Single(controls.OfType<TextBox>(), t => t.Text == "5");
+        var save = Assert.Single(controls.OfType<Button>(), b => b.Content as string == "保存");
+        custom.Text = "0";
+        save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.True(dialog.IsVisible);
+        custom.Text = "47";
+        save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await editing;
+        Assert.Equal(47, services.GetRequiredService<AutomaticBackup>().Options.IntervalMinutes);
+        Assert.Equal(47, new SettingsService(_folder).Current.Backup.IntervalMinutes);
+        Assert.False(File.Exists(At(BackupArchive.KeyName)));
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void FolderActionsAreAvailableWithAndWithoutALoadedLedger()
     {

@@ -106,6 +106,61 @@ Linux 从本解决方案内运行时，开发版和发布版共用 `data/JustSch
 
 只分发对应平台的发布文件。不要分享账本数据库、交易导出或个人数据。
 
+### 本地设置
+
+在“数据 → 打开账本文件夹”可找到 `config.toml`。Windows 默认位置为 `%LOCALAPPDATA%\JustSchwab\config.toml`。首次升级会导入 `appearance.txt`、`quotes.offline` 和 `backup.host`，将旧文件归档到 `state/legacy/`，把备份回执移到 `state/backup.receipt`。账本、恢复密钥、SSH 配置和 API 凭据独立保存。
+
+建议在界面首次启用备份，以生成恢复密钥。需要手动调整超时时请先退出程序，编辑后重新打开。界面保存会重新生成 TOML，请勿在其中存放额外信息。读取失败时程序会提示并暂停自动备份，不覆盖原文件。以下为默认值。
+
+```toml
+[appearance]
+theme = "system" # system、light 或 dark
+
+[quotes]
+offline = false # true 表示关闭启动时更新报价
+
+[backup]
+enabled = false
+host = ""
+interval_minutes = 5
+on_startup = true
+on_exit = true
+on_change = true
+change_delay_seconds = 5 # 连续变更合并等待，0–3600 秒
+timeout_seconds = 120 # 上传超时，1–3600 秒
+exit_timeout_seconds = 5 # 退出时等待，1–300 秒
+```
+
+### 自动备份到自己的服务器（可选）
+
+如果手上已有备份，请先看 [如何识别和恢复 .jsbak 文件](docs/自动备份与恢复.md)。
+
+在“数据 → 自动备份”配置后，桌面端通过系统 OpenSSH 的 SFTP 把加密快照单向上传到服务器。默认关闭。无需安装数据库或额外的服务端程序，也不需要服务器访问行情网站。
+
+1. 在服务器上准备一个仅用于备份的普通用户，在该用户的 SFTP 登录目录中创建可写的 `justschwab` 子目录。限制其他用户读取这个目录。
+2. 在电脑上安装 OpenSSH 客户端，配置密钥登录。可在 Windows 的 `%USERPROFILE%\.ssh\config` 或 Linux 的 `~/.ssh/config` 添加下面的配置，替换示例地址、用户名、端口和私钥路径。
+
+   ```sshconfig
+   Host schwab-backup
+       HostName your-server.example.com
+       User backup
+       Port 22
+       IdentityFile ~/.ssh/id_ed25519
+       IdentitiesOnly yes
+   ```
+
+3. 首次运行 `sftp schwab-backup`，通过可信渠道核对服务器指纹后再接受。用 `cd justschwab` 检查目录，输入 `bye` 退出。再用 `sftp -oBatchMode=yes -oStrictHostKeyChecking=yes schwab-backup` 验证无需输入密码即可连接。私钥有口令时请先加载到 SSH 代理。
+4. 在“数据 → 自动备份”填写 `schwab-backup`，点“测试连接”。测试会在远端 `justschwab` 目录创建、改名、删除一个空文件，不会发送账本。确认成功后勾选“启用自动备份”并保存。**立即将“打开账本文件夹”里的 `JustSchwab-backup.key` 单独备份到安全的离线位置**。这是程序随机生成的 AES-256-GCM 恢复密钥，以明文保存在本机，与 SSH 私钥不同。不要上传到备份服务器。丢失它将无法解密已有快照。
+5. 再次打开自动备份窗口查看结果，或点“立即备份”强制上传。取消勾选“启用自动备份”并保存即可关闭，别名、密钥和历史版本都会保留。
+
+首次启用或更换主机后约 5 秒检查。默认每 5 分钟检查，程序启动和账本刷新后约 5 秒也会检查，正常退出时再检查一次。启动、退出、账本变化三个开关相互独立。定时间隔可自定义为 1–10080 分钟，保存后生效。若只想在运行期间每半小时检查一次，请选择 30 分钟并关闭三个开关。程序关闭期间无定时任务。
+
+快照通过 SQLite 备份接口生成，临时明文在本机处理。成功上传后记录本地回执，未变化时跳过。网络失败会在下次检查时重试。回执不检测远端文件是否被删除，更换同名主机或清理服务器后请点“立即备份”。
+
+远端文件以 UTC 时间命名，上传完成后从 `.part` 改名为 `.jsbak`。每次上传都是完整的独立版本。程序不会删除远端历史版本或中断留下的临时文件，请定期检查磁盘空间，并按行情授权期限清理包含历史价格的备份。
+
+**恢复**时先用 SFTP 下载完整的 `.jsbak` 文件。换电脑时先将对应的恢复密钥放入新电脑的账本目录，注意保留原有密钥。通过“数据 → 从备份恢复”选择下载的文件，校验成功后核对交易笔数并确认。恢复不需要启用自动备份。手动导出的 `.sqlite` 和危险操作前的本地备份仍是明文。
+
 ## 其他平台发布
 
 ```sh

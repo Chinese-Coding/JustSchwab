@@ -82,6 +82,21 @@ internal class Store : IDisposable
         ];
     }
 
+    /// <summary>后台用独立只读连接生成一致性快照，避免写入导出审计导致下次重复备份。</summary>
+    internal void CreateSnapshot(string target)
+    {
+        using var source = Open(DataSource, SqliteOpenMode.ReadOnly);
+        using var copy = Open(target);
+        source.BackupDatabase(copy);
+        using var command = copy.CreateCommand();
+        CheckFormat(command);
+        command.CommandText = "PRAGMA quick_check";
+        if (command.ExecuteScalar() as string != "ok")
+        {
+            throw new InvalidDataException("账本完整性检查失败");
+        }
+    }
+
     /// <summary>先写临时文件再改名，导出中途失败不会损坏同名的旧备份。</summary>
     public void Export(string path)
     {

@@ -114,28 +114,10 @@ internal partial class MainWindow
         }
     }
 
-    private static readonly string ThemePath = Path.Combine(Program.Root, "appearance.txt");
+    private static readonly string[] ThemeNames = ["system", "light", "dark"];
     private static readonly ThemeVariant[] Modes = [ThemeVariant.Default, ThemeVariant.Light, ThemeVariant.Dark];
 
-    /// <summary>
-    /// 读取上次保存的外观选择，读不到就跟随系统。
-    /// </summary>
-    public static ThemeVariant GetStartupTheme()
-    {
-        try
-        {
-            var saved = File.ReadAllText(ThemePath).Trim();
-            return Modes.FirstOrDefault(m => m.Key.ToString() == saved) ?? ThemeVariant.Default;
-        }
-        catch (IOException)
-        {
-            return ThemeVariant.Default;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ThemeVariant.Default;
-        }
-    }
+    public static ThemeVariant GetStartupTheme(string name) => Modes[Array.IndexOf(ThemeNames, name)];
 
     /// <summary>
     /// 底部的外观下拉框，选择后立即生效并保存。
@@ -163,7 +145,7 @@ internal partial class MainWindow
             Application.Current.RequestedThemeVariant = theme;
             try
             {
-                await File.WriteAllTextAsync(ThemePath, theme.Key.ToString());
+                _settings.Save(_settings.Current with { Appearance = new() { Theme = ThemeNames[picker.SelectedIndex] } });
                 _logger.LogInformation("外观偏好已保存：{Theme}", theme.Key);
             }
             catch (Exception e)
